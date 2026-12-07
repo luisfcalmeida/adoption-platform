@@ -10,7 +10,9 @@ import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundExcept
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -64,12 +66,25 @@ public class AdoptionApplicationService {
         return application;
     }
 
+    @Transactional
     public AdoptionApplication approve(Long applicationId) {
         AdoptionApplication application = findPendingApplication(applicationId);
 
         application.setStatus(ApplicationStatus.APPROVED);
+        adoptionApplicationRepository.save(application);
 
-        return adoptionApplicationRepository.save(application);
+        Animal animal = application.getAnimal();
+        animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
+        animalRepository.save(animal);
+
+        List<AdoptionApplication> otherPendingApplications = adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING);
+
+        for (AdoptionApplication otherApplication : otherPendingApplications) {
+            otherApplication.setStatus(ApplicationStatus.REJECTED);
+            adoptionApplicationRepository.save(otherApplication);
+        }
+
+        return application;
     }
 
     public AdoptionApplication reject(Long applicationId) {
