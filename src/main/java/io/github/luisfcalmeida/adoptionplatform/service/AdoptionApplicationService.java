@@ -4,6 +4,7 @@ import io.github.luisfcalmeida.adoptionplatform.dto.CreateApplicationRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
+import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
@@ -45,6 +46,38 @@ public class AdoptionApplicationService {
         );
 
         return adoptionApplicationRepository.save(adoptionApplication);
+    }
+
+    private AdoptionApplication findPendingApplication(Long applicationId) {
+        Optional<AdoptionApplication> optionalApplication = adoptionApplicationRepository.findById(applicationId);
+
+        if (optionalApplication.isEmpty()) {
+            throw new ResourceNotFoundException("Application not found with id " + applicationId);
+        }
+
+        AdoptionApplication application = optionalApplication.get();
+
+        if (application.getStatus() != ApplicationStatus.PENDING) {
+            throw new BusinessRuleException("Application with id " + applicationId + " is not pending.");
+        }
+
+        return application;
+    }
+
+    public AdoptionApplication approve(Long applicationId) {
+        AdoptionApplication application = findPendingApplication(applicationId);
+
+        application.setStatus(ApplicationStatus.APPROVED);
+
+        return adoptionApplicationRepository.save(application);
+    }
+
+    public AdoptionApplication reject(Long applicationId) {
+        AdoptionApplication application = findPendingApplication(applicationId);
+
+        application.setStatus(ApplicationStatus.REJECTED);
+
+        return adoptionApplicationRepository.save(application);
     }
 
 }
