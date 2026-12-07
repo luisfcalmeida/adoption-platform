@@ -5,6 +5,7 @@ import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAdoptionStatusRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.entity.Association;
+import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
@@ -18,10 +19,12 @@ public class AnimalService {
 
     private final AnimalRepository animalRepository;
     private final AssociationRepository associationRepository;
+    private final AdoptionApplicationService adoptionApplicationService;
 
-    public AnimalService(AnimalRepository animalRepository, AssociationRepository associationRepository) {
+    public AnimalService(AnimalRepository animalRepository, AssociationRepository associationRepository, AdoptionApplicationService adoptionApplicationService) {
         this.animalRepository = animalRepository;
         this.associationRepository = associationRepository;
+        this.adoptionApplicationService = adoptionApplicationService;
     }
 
     public List<Animal> findAll() {
@@ -77,8 +80,15 @@ public class AnimalService {
 
         if (optionalAnimal.isPresent()) {
             Animal animal = optionalAnimal.get();
-            animal.setAdoptionStatus(request.adoptionStatus());
-            return Optional.of(animalRepository.save(animal));
+
+            if (request.adoptionStatus() == AdoptionStatus.ADOPTED) {
+                adoptionApplicationService.markAnimalAsAdopted(animal);
+            } else {
+                animal.setAdoptionStatus(request.adoptionStatus());
+                animalRepository.save(animal);
+            }
+
+            return Optional.of(animal);
         } else {
             return Optional.empty();
         }

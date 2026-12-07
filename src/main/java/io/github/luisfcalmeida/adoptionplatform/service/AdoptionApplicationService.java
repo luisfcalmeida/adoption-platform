@@ -73,16 +73,7 @@ public class AdoptionApplicationService {
         application.setStatus(ApplicationStatus.APPROVED);
         adoptionApplicationRepository.save(application);
 
-        Animal animal = application.getAnimal();
-        animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
-        animalRepository.save(animal);
-
-        List<AdoptionApplication> otherPendingApplications = adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING);
-
-        for (AdoptionApplication otherApplication : otherPendingApplications) {
-            otherApplication.setStatus(ApplicationStatus.REJECTED);
-            adoptionApplicationRepository.save(otherApplication);
-        }
+        markAnimalAsAdopted(application.getAnimal());
 
         return application;
     }
@@ -95,4 +86,17 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.save(application);
     }
 
+    @Transactional
+    public void markAnimalAsAdopted(Animal animal) {
+        animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
+        animalRepository.save(animal);
+
+        List<AdoptionApplication> pendingApplications =
+                adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING);
+
+        for (AdoptionApplication pendingApplication : pendingApplications) {
+            pendingApplication.setStatus(ApplicationStatus.REJECTED);
+            adoptionApplicationRepository.save(pendingApplication);
+        }
+    }
 }
