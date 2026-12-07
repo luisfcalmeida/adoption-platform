@@ -4,12 +4,15 @@ import io.github.luisfcalmeida.adoptionplatform.dto.CreateApplicationRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
+import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -47,4 +50,53 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.save(adoptionApplication);
     }
 
+    private AdoptionApplication findPendingApplication(Long applicationId) {
+        Optional<AdoptionApplication> optionalApplication = adoptionApplicationRepository.findById(applicationId);
+
+        if (optionalApplication.isEmpty()) {
+            throw new ResourceNotFoundException("Application not found with id " + applicationId);
+        }
+
+        AdoptionApplication application = optionalApplication.get();
+
+        if (application.getStatus() != ApplicationStatus.PENDING) {
+            throw new BusinessRuleException("Application with id " + applicationId + " is not pending.");
+        }
+
+        return application;
+    }
+
+    @Transactional
+    public AdoptionApplication approve(Long applicationId) {
+        AdoptionApplication application = findPendingApplication(applicationId);
+
+        application.setStatus(ApplicationStatus.APPROVED);
+        adoptionApplicationRepository.save(application);
+
+        markAnimalAsAdopted(application.getAnimal());
+
+        return application;
+    }
+
+    public AdoptionApplication reject(Long applicationId) {
+        AdoptionApplication application = findPendingApplication(applicationId);
+
+        application.setStatus(ApplicationStatus.REJECTED);
+
+        return adoptionApplicationRepository.save(application);
+    }
+
+    @Transactional
+    public void markAnimalAsAdopted(Animal animal) {
+        animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
+        animalRepository.save(animal);
+
+        List<AdoptionApplication> pendingApplications =
+                adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING);
+
+        for (AdoptionApplication pendingApplication : pendingApplications) {
+            pendingApplication.setStatus(ApplicationStatus.REJECTED);
+            adoptionApplicationRepository.save(pendingApplication);
+        }
+    }
 }

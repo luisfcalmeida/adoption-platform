@@ -1,7 +1,14 @@
 package io.github.luisfcalmeida.adoptionplatform.repository;
 
 import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
+import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
+import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
+
 public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApplication, Long> {
+
+    List<AdoptionApplication> findByAnimalAndStatus(Animal animal, ApplicationStatus status);
+
 }

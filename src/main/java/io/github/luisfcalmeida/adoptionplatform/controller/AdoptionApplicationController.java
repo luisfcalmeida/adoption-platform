@@ -10,7 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/animals/{animalId}/applications")
+@RequestMapping("/api")
 public class AdoptionApplicationController {
 
     private final AdoptionApplicationService adoptionApplicationService;
@@ -19,11 +19,23 @@ public class AdoptionApplicationController {
         this.adoptionApplicationService = adoptionApplicationService;
     }
 
-    @PostMapping
+    @PostMapping("/animals/{animalId}/applications")
     public ResponseEntity<ApplicationResponse> submitApplication(@PathVariable Long animalId, @Valid @RequestBody CreateApplicationRequest request) {
         AdoptionApplication submittedApplication = adoptionApplicationService.submit(request, animalId);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApplicationResponse.from(submittedApplication));
+    }
+
+    @PatchMapping("/applications/{applicationId}/approve")
+    public ResponseEntity<ApplicationResponse> approveApplication(@PathVariable Long applicationId) {
+        AdoptionApplication approvedApplication = adoptionApplicationService.approve(applicationId);
+        return ResponseEntity.status(HttpStatus.OK).body(ApplicationResponse.from(approvedApplication));
+    }
+
+    @PatchMapping("/applications/{applicationId}/reject")
+    public ResponseEntity<ApplicationResponse> rejectApplication(@PathVariable Long applicationId) {
+        AdoptionApplication rejectedApplication = adoptionApplicationService.reject(applicationId);
+        return ResponseEntity.status(HttpStatus.OK).body(ApplicationResponse.from(rejectedApplication));
     }
 
 }
