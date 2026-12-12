@@ -75,7 +75,7 @@ All errors return the same format:
 
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
-2. Associations + adoption applications (business rules + unit tests) (in progress: business rules and unit tests done, listing applications in review)
+2. Associations + adoption applications (business rules + unit tests) (in progress: business rules, unit tests and application listing done)
 3. Association login (Spring Security) + protected endpoints
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
