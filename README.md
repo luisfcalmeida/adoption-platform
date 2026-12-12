@@ -23,6 +23,7 @@ A web platform that connects animal rescue associations with people looking to a
 - `PATCH /api/animals/{id}/status`: changes an animal's adoption status; setting it to `ADOPTED` also rejects its pending applications (200 if updated, 400 if the status is missing or invalid, 404 if the animal is not found)
 - `DELETE /api/animals/{id}`: deletes an animal (204 if deleted, 404 if the animal is not found)
 - `POST /api/animals/{animalId}/applications`: submits an adoption application for an animal (201 if submitted, 400 if the data is invalid, 404 if the animal is not found, 409 if the animal is not available for adoption)
+- `GET /api/animals/{animalId}/applications`: lists an animal's adoption applications, newest first; optional `?status=PENDING|APPROVED|REJECTED` filter (200, also when the list is empty; 400 if the status is invalid, 404 if the animal is not found)
 - `PATCH /api/applications/{id}/approve`: approves a pending application; the animal is marked as adopted and its other pending applications are rejected (200 if approved, 404 if the application is not found, 409 if it is not pending)
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
 
@@ -41,6 +42,7 @@ All errors return the same format:
 
 - `Validation failed`: one or more fields are invalid; `errors` lists each field and its message
 - `Malformed JSON request`: the request body could not be read (invalid JSON or unknown enum value); `errors` is empty
+- `Invalid request parameter`: a path or query parameter has the wrong type, e.g. `?status=BANANA` or `/api/animals/abc`; `errors` maps the parameter to the allowed values or the invalid value
 - `<Resource> not found with id <id>` (404): a referenced resource does not exist, e.g. `"Association not found with id 999"`; `errors` is empty
 - Business rule violation (409): the request conflicts with the current state of a resource, e.g. `"Animal with id 3 is not available for adoption."`; `errors` is empty
 
@@ -73,7 +75,7 @@ All errors return the same format:
 
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
-2. Associations + adoption applications (business rules + unit tests) (in progress: business rules done, unit tests pending)
+2. Associations + adoption applications (business rules + unit tests) (in progress: business rules, unit tests and application listing done)
 3. Association login (Spring Security) + protected endpoints
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
