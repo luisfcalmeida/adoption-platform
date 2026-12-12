@@ -110,6 +110,55 @@ class AdoptionApplicationServiceTest {
     }
 
     @Nested
+    class FindByAnimal {
+
+        @Test
+        void returnsAllApplicationsWhenStatusIsNull() {
+            AdoptionApplication pending = applicationWithStatus(ApplicationStatus.PENDING);
+            AdoptionApplication rejected = applicationWithStatus(ApplicationStatus.REJECTED);
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal))
+                    .thenReturn(List.of(pending, rejected));
+
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null);
+
+            assertThat(result).containsExactly(pending, rejected);
+        }
+
+        @Test
+        void returnsOnlyApplicationsWithGivenStatus() {
+            AdoptionApplication pending = applicationWithStatus(ApplicationStatus.PENDING);
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(adoptionApplicationRepository.findByAnimalAndStatusOrderByCreatedAtDesc(animal, ApplicationStatus.PENDING))
+                    .thenReturn(List.of(pending));
+
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, ApplicationStatus.PENDING);
+
+            assertThat(result).containsExactly(pending);
+            verify(adoptionApplicationRepository, never()).findByAnimalOrderByCreatedAtDesc(any());
+        }
+
+        @Test
+        void returnsEmptyListWhenAnimalHasNoApplications() {
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal)).thenReturn(List.of());
+
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null);
+
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void throwsResourceNotFoundExceptionWhenAnimalDoesNotExist() {
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.findByAnimal(ANIMAL_ID, null))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .hasMessage("Animal not found with id 1");
+        }
+    }
+
+    @Nested
     class Approve {
 
         // Rule 3: approving sets the application to APPROVED, the animal to ADOPTED

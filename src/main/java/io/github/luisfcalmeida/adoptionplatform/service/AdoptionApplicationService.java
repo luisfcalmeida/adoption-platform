@@ -50,6 +50,17 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.save(adoptionApplication);
     }
 
+    public List<AdoptionApplication> findByAnimal(Long animalId, ApplicationStatus status) {
+        Animal animal = animalRepository.findById(animalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Animal not found with id " + animalId));
+
+        if (status == null) {
+            return adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal);
+        }
+
+        return adoptionApplicationRepository.findByAnimalAndStatusOrderByCreatedAtDesc(animal, status);
+    }
+
     private AdoptionApplication findPendingApplication(Long applicationId) {
         Optional<AdoptionApplication> optionalApplication = adoptionApplicationRepository.findById(applicationId);
 
