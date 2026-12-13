@@ -26,6 +26,13 @@ A web platform that connects animal rescue associations with people looking to a
 - `PATCH /api/applications/{id}/approve`: approves a pending application; the animal is marked as adopted and its other pending applications are rejected (200 if approved, 404 if the application is not found, 409 if it is not pending)
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
 
+## Input rules
+- Request bodies are limited to 64 KB.
+- `description` (animal) and `message` (application): at most 2000 characters.
+- `photoUrl`: an `https://` URL (at most 500 characters) or a bundled photo such as `/images/buddy.jpg` (`jpg`, `jpeg`, `png` or `webp`). Other schemes, including `http:`, `javascript:` and `data:`, are rejected.
+- `applicantPhone` (optional): digits with optional single spaces, optionally starting with `+`, e.g. `+351 912 345 678`; at least 6 digits.
+- Validation messages are always in English.
+
 ## Error responses
 All errors return the same JSON format, whatever the client's `Accept` header:
 
@@ -49,6 +56,7 @@ All errors return the same JSON format, whatever the client's `Accept` header:
 - `Resource not found` (404): the URL doesn't match any endpoint; `errors` is empty
 - `Method not allowed` (405): the endpoint exists but not for that HTTP method; the `Allow` header lists the supported ones
 - `Unsupported media type` (415): the request body isn't JSON; `errors` says `"Content-Type": "must be application/json"`
+- `Request body too large` (413): the request body is larger than 64 KB; `errors` is empty
 - `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable); no details are exposed, and the error is logged
 
 ## MVP Scope
