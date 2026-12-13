@@ -1,0 +1,162 @@
+package io.github.luisfcalmeida.adoptionplatform.exception;
+
+import io.github.luisfcalmeida.adoptionplatform.controller.AnimalController;
+import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Optional;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Checks, through the real Spring MVC stack, that every kind of error comes back in the
+ * {@code ErrorResponse} format. Only the web layer is started: the service is a mock and
+ * no database is needed.
+ */
+@WebMvcTest(AnimalController.class)
+class ErrorResponseWebMvcTest {
+
+    private static final String VALID_ANIMAL_JSON = """
+            {"name": "Buddy", "species": "DOG", "sex": "MALE"}
+            """;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private AnimalService animalService;
+
+    @Nested
+    class AnimalNotFound {
+
+        @Test
+        void getReturns404WithErrorResponse() throws Exception {
+            when(animalService.findById(99L)).thenReturn(Optional.empty());
+
+            mockMvc.perform(get("/api/animals/99"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.status").value(404))
+                    .andExpect(jsonPath("$.message").value("Animal not found with id 99"))
+                    .andExpect(jsonPath("$.errors").isEmpty());
+        }
+
+        @Test
+        void putReturns404WithErrorResponse() throws Exception {
+            when(animalService.update(anyLong(), any())).thenReturn(Optional.empty());
+
+            mockMvc.perform(put("/api/animals/99").contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
+        }
+
+        @Test
+        void patchStatusReturns404WithErrorResponse() throws Exception {
+            when(animalService.updateAdoptionStatus(anyLong(), any())).thenReturn(Optional.empty());
+
+            mockMvc.perform(patch("/api/animals/99/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"adoptionStatus\": \"AVAILABLE\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
+        }
+
+        @Test
+        void deleteReturns404WithErrorResponse() throws Exception {
+            when(animalService.delete(99L)).thenReturn(false);
+
+            mockMvc.perform(delete("/api/animals/99"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
+        }
+    }
+
+    @Nested
+    class RequestErrors {
+
+        @Test
+        void unknownRouteReturns404WithErrorResponse() throws Exception {
+            mockMvc.perform(get("/api/does-not-exist"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.status").value(404))
+                    .andExpect(jsonPath("$.message").value("Resource not found"));
+        }
+
+        @Test
+        void unsupportedMethodReturns405WithAllowHeader() throws Exception {
+            mockMvc.perform(post("/api/animals/1").contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
+                    .andExpect(status().isMethodNotAllowed())
+                    .andExpect(header().string("Allow", containsString("GET")))
+                    .andExpect(jsonPath("$.status").value(405))
+                    .andExpect(jsonPath("$.message").value("Method not allowed"));
+        }
+
+        @Test
+        void nonJsonBodyReturns415() throws Exception {
+            mockMvc.perform(post("/api/animals").contentType(MediaType.TEXT_PLAIN).content("Buddy"))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(jsonPath("$.status").value(415))
+                    .andExpect(jsonPath("$.message").value("Unsupported media type"))
+                    .andExpect(jsonPath("$.errors['Content-Type']").value("must be application/json"));
+        }
+
+        @Test
+        void malformedJsonReturns400() throws Exception {
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("{"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Malformed JSON request"));
+        }
+
+        @Test
+        void errorIsJsonEvenWhenClientAcceptsOnlyHtml() throws Exception {
+            when(animalService.findById(99L)).thenReturn(Optional.empty());
+
+            mockMvc.perform(get("/api/animals/99").accept(MediaType.TEXT_HTML))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
+        }
+
+        @Test
+        void invalidIdReturns400() throws Exception {
+            mockMvc.perform(get("/api/animals/abc"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Invalid request parameter"))
+                    .andExpect(jsonPath("$.errors.id").value("invalid value 'abc'"));
+        }
+    }
+
+    @Nested
+    class UnexpectedErrors {
+
+        @Test
+        void unexpectedExceptionReturnsGeneric500WithoutDetails() throws Exception {
+            when(animalService.findAll()).thenThrow(new IllegalStateException("connection to db-host:5432 refused"));
+
+            mockMvc.perform(get("/api/animals"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.status").value(500))
+                    .andExpect(jsonPath("$.message").value("An unexpected error occurred."))
+                    .andExpect(jsonPath("$.errors").isEmpty())
+                    .andExpect(content().string(not(containsString("db-host"))));
+        }
+    }
+}

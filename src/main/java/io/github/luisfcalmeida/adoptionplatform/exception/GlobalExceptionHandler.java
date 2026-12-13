@@ -1,18 +1,26 @@
 package io.github.luisfcalmeida.adoptionplatform.exception;
 
 import io.github.luisfcalmeida.adoptionplatform.dto.ErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -31,18 +39,12 @@ public class GlobalExceptionHandler {
             errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
 
-        ErrorResponse errorResponse = new ErrorResponse(HttpStatus.BAD_REQUEST.value(), "Validation failed", errors);
-
-        return ResponseEntity.badRequest().body(errorResponse);
+        return error(HttpStatus.BAD_REQUEST, "Validation failed", errors);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleInvalidJson(HttpMessageNotReadableException ex) {
-        Map<String, String> errors = new HashMap<>();
-
-        ErrorResponse errorResponse = new ErrorResponse(HttpStatus.BAD_REQUEST.value(), "Malformed JSON request", errors);
-
-        return ResponseEntity.badRequest().body(errorResponse);
+        return error(HttpStatus.BAD_REQUEST, "Malformed JSON request");
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -56,9 +58,35 @@ public class GlobalExceptionHandler {
             errors.put(ex.getName(), "invalid value '" + ex.getValue() + "'");
         }
 
-        ErrorResponse errorResponse = new ErrorResponse(HttpStatus.BAD_REQUEST.value(), "Invalid request parameter", errors);
+        return error(HttpStatus.BAD_REQUEST, "Invalid request parameter", errors);
+    }
 
-        return ResponseEntity.badRequest().body(errorResponse);
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParameter(MissingServletRequestParameterException ex) {
+        Map<String, String> errors = new HashMap<>();
+        errors.put(ex.getParameterName(), "is required");
+
+        return error(HttpStatus.BAD_REQUEST, "Missing request parameter", errors);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResourceFound(NoResourceFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, messageFor(HttpStatus.NOT_FOUND));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        // ex.getHeaders() carries the "Allow" header with the supported methods.
+        return error(HttpStatus.METHOD_NOT_ALLOWED, messageFor(HttpStatus.METHOD_NOT_ALLOWED), new HashMap<>(), ex.getHeaders());
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        Map<String, String> errors = new HashMap<>();
+        errors.put("Content-Type", "must be application/json");
+
+        // ex.getHeaders() carries the "Accept" header with the supported media types.
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, messageFor(HttpStatus.UNSUPPORTED_MEDIA_TYPE), errors, ex.getHeaders());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -70,29 +98,74 @@ public class GlobalExceptionHandler {
         }
         log.warn("Data integrity violation (constraint: {})", constraintName);
 
-        ErrorResponse errorResponse = new ErrorResponse(
-                HttpStatus.CONFLICT.value(),
-                "The request conflicts with existing data.",
-                new HashMap<>());
-
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(errorResponse);
+        return error(HttpStatus.CONFLICT, "The request conflicts with existing data.");
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFound(ResourceNotFoundException ex) {
-        Map<String, String> errors = new HashMap<>();
-
-        ErrorResponse errorResponse = new ErrorResponse(HttpStatus.NOT_FOUND.value(), ex.getMessage(), errors);
-
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(errorResponse);
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(BusinessRuleException.class)
     public ResponseEntity<ErrorResponse> handleBusinessRuleException(BusinessRuleException ex) {
-        Map<String, String> errors = new HashMap<>();
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
 
-        ErrorResponse errorResponse = new ErrorResponse(HttpStatus.CONFLICT.value(), ex.getMessage(), errors);
+    /**
+     * Safety net for every exception without a handler of its own.
+     * Spring's own web exceptions (they implement {@link org.springframework.web.ErrorResponse})
+     * keep their status code. Anything else is a bug or an outage: it's logged with its stack trace,
+     * and the client only gets a generic 500, never the exception's message.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
+        if (ex instanceof org.springframework.web.ErrorResponse springError
+                && !springError.getStatusCode().is5xxServerError()) {
+            HttpStatusCode status = springError.getStatusCode();
+            return error(status, messageFor(status), new HashMap<>(), springError.getHeaders());
+        }
 
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(errorResponse);
+        log.error("Unexpected error on {} {}", request.getMethod(), request.getRequestURI(), ex);
+
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, messageFor(HttpStatus.INTERNAL_SERVER_ERROR));
+    }
+
+    /**
+     * Generic, safe message for a status code, e.g. "Method not allowed".
+     * Server errors never describe what went wrong. Shared with {@link ApiErrorController}.
+     */
+    static String messageFor(HttpStatusCode status) {
+        if (status.is5xxServerError()) {
+            return "An unexpected error occurred.";
+        }
+        if (status.value() == HttpStatus.NOT_FOUND.value()) {
+            return "Resource not found";
+        }
+        HttpStatus knownStatus = HttpStatus.resolve(status.value());
+        if (knownStatus == null) {
+            return "Request could not be processed";
+        }
+        String reason = knownStatus.getReasonPhrase();
+        return reason.charAt(0) + reason.substring(1).toLowerCase();
+    }
+
+    static ResponseEntity<ErrorResponse> error(HttpStatusCode status, String message) {
+        return error(status, message, new HashMap<>(), HttpHeaders.EMPTY);
+    }
+
+    static ResponseEntity<ErrorResponse> error(HttpStatusCode status, String message, Map<String, String> errors) {
+        return error(status, message, errors, HttpHeaders.EMPTY);
+    }
+
+    /**
+     * Builds every error response. The Content-Type is set explicitly, so errors are always sent as JSON,
+     * even when the client's Accept header asks for something else. Without it, Spring would try to honour
+     * Accept, fail, and replace the real error (e.g. a 404) with an empty 406.
+     */
+    static ResponseEntity<ErrorResponse> error(HttpStatusCode status, String message, Map<String, String> errors, HttpHeaders headers) {
+        return ResponseEntity.status(status)
+                .headers(headers)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ErrorResponse(status.value(), message, errors));
     }
 }
