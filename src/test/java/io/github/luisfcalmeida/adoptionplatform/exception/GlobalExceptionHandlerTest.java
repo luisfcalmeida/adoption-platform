@@ -6,6 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
 
@@ -39,5 +42,37 @@ class GlobalExceptionHandlerTest {
                 handler.handleDataIntegrityViolation(new DataIntegrityViolationException("unknown"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void missingParameterReturns400NamingTheParameter() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleMissingParameter(new MissingServletRequestParameterException("status", "ApplicationStatus"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Missing request parameter");
+        assertThat(response.getBody().errors()).containsEntry("status", "is required");
+    }
+
+    @Test
+    void springWebExceptionKeepsItsStatusInCatchAll() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleUnexpected(new ResponseStatusException(HttpStatus.CONFLICT, "internal detail"), new MockHttpServletRequest());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Conflict").doesNotContain("internal detail");
+    }
+
+    @Test
+    void unexpectedExceptionReturnsGeneric500() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleUnexpected(new NullPointerException("animal.name"), new MockHttpServletRequest("GET", "/api/animals"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("An unexpected error occurred.");
+        assertThat(response.getBody().errors()).isEmpty();
     }
 }
