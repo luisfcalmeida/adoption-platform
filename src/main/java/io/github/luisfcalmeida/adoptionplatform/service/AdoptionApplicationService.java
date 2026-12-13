@@ -61,6 +61,10 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.findByAnimalAndStatusOrderByCreatedAtDesc(animal, status);
     }
 
+    public boolean hasApplications(Long animalId) {
+        return adoptionApplicationRepository.existsByAnimalId(animalId);
+    }
+
     private AdoptionApplication findPendingApplication(Long applicationId) {
         Optional<AdoptionApplication> optionalApplication = adoptionApplicationRepository.findById(applicationId);
 

@@ -15,4 +15,6 @@ public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApp
 
     List<AdoptionApplication> findByAnimalAndStatusOrderByCreatedAtDesc(Animal animal, ApplicationStatus status);
 
+    boolean existsByAnimalId(Long animalId);
+
 }
