@@ -119,6 +119,38 @@ class ErrorResponseWebMvcTest {
         }
 
         @Test
+        void invalidPhotoUrlReturns400WithFieldMessage() throws Exception {
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
+                             "photoUrl": "javascript:alert(1)"}
+                            """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Validation failed"))
+                    .andExpect(jsonPath("$.errors.photoUrl").value("must be an https URL or a path like /images/name.jpg"));
+        }
+
+        @Test
+        void validationMessagesAreInEnglishWhateverTheClientLanguage() throws Exception {
+            String longDescription = "a".repeat(2001);
+
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON)
+                            .header("Accept-Language", "pt-PT")
+                            .content("{\"name\": \"Buddy\", \"species\": \"DOG\", \"sex\": \"MALE\", \"associationId\": 1, "
+                                    + "\"description\": \"" + longDescription + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.description").value("size must be between 0 and 2000"));
+        }
+
+        @Test
+        void bodyOverTheSizeLimitIsRejectedWith413() throws Exception {
+            String hugeDescription = "a".repeat(70 * 1024);
+
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\": \"Buddy\", \"description\": \"" + hugeDescription + "\"}"))
+                    .andExpect(status().isContentTooLarge());
+        }
+
+        @Test
         void malformedJsonReturns400() throws Exception {
             mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("{"))
                     .andExpect(status().isBadRequest())

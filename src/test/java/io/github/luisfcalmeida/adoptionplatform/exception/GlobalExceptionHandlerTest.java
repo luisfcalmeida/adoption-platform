@@ -75,4 +75,13 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().message()).isEqualTo("An unexpected error occurred.");
         assertThat(response.getBody().errors()).isEmpty();
     }
+
+    @Test
+    void requestBodyTooLargeReturns413() {
+        ResponseEntity<ErrorResponse> response = handler.handleRequestBodyTooLarge(new RequestBodyTooLargeException(65536));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).isEqualTo("Request body too large");
+    }
 }
