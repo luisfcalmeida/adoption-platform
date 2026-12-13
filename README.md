@@ -27,7 +27,7 @@ A web platform that connects animal rescue associations with people looking to a
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
 
 ## Error responses
-All errors return the same format:
+All errors return the same JSON format, whatever the client's `Accept` header:
 
 ```json
 {
@@ -45,6 +45,11 @@ All errors return the same format:
 - `<Resource> not found with id <id>` (404): a referenced resource does not exist, e.g. `"Association not found with id 999"`; `errors` is empty
 - Business rule violation (409): the request conflicts with the current state of a resource, e.g. `"Animal with id 3 is not available for adoption."`; `errors` is empty
 - Data conflict (409): the request would break the integrity of stored data; the message is always `"The request conflicts with existing data."`, without database details; `errors` is empty
+- `Missing request parameter` (400): a required query parameter is missing; `errors` maps it to `"is required"`
+- `Resource not found` (404): the URL doesn't match any endpoint; `errors` is empty
+- `Method not allowed` (405): the endpoint exists but not for that HTTP method; the `Allow` header lists the supported ones
+- `Unsupported media type` (415): the request body isn't JSON; `errors` says `"Content-Type": "must be application/json"`
+- `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable); no details are exposed, and the error is logged
 
 ## MVP Scope
 
