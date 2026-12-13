@@ -6,6 +6,7 @@ import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.entity.Association;
 import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
+import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
@@ -95,11 +96,15 @@ public class AnimalService {
     }
 
     public boolean delete(Long id) {
-        if (animalRepository.existsById(id)) {
-            animalRepository.deleteById(id);
-            return true;
-        } else {
+        if (!animalRepository.existsById(id)) {
             return false;
         }
+
+        if (adoptionApplicationService.hasApplications(id)) {
+            throw new BusinessRuleException("Animal with id " + id + " has adoption applications and cannot be deleted.");
+        }
+
+        animalRepository.deleteById(id);
+        return true;
     }
 }

@@ -159,6 +159,24 @@ class AdoptionApplicationServiceTest {
     }
 
     @Nested
+    class HasApplications {
+
+        @Test
+        void returnsTrueWhenAnimalHasApplications() {
+            when(adoptionApplicationRepository.existsByAnimalId(ANIMAL_ID)).thenReturn(true);
+
+            assertThat(service.hasApplications(ANIMAL_ID)).isTrue();
+        }
+
+        @Test
+        void returnsFalseWhenAnimalHasNoApplications() {
+            when(adoptionApplicationRepository.existsByAnimalId(ANIMAL_ID)).thenReturn(false);
+
+            assertThat(service.hasApplications(ANIMAL_ID)).isFalse();
+        }
+    }
+
+    @Nested
     class Approve {
 
         // Rule 3: approving sets the application to APPROVED, the animal to ADOPTED
