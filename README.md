@@ -21,7 +21,7 @@ A web platform that connects animal rescue associations with people looking to a
 - `POST /api/animals`: creates an animal for an association (201 if created, 400 if the data is invalid, 404 if the association is not found)
 - `PUT /api/animals/{id}`: replaces an animal's data; optional fields that are omitted are cleared (200 if updated, 400 if the data is invalid, 404 if the animal is not found)
 - `PATCH /api/animals/{id}/status`: changes an animal's adoption status; setting it to `ADOPTED` also rejects its pending applications (200 if updated, 400 if the status is missing or invalid, 404 if the animal is not found)
-- `DELETE /api/animals/{id}`: deletes an animal (204 if deleted, 404 if the animal is not found)
+- `DELETE /api/animals/{id}`: deletes an animal (204 if deleted, 404 if the animal is not found, 409 if the animal has adoption applications; mark it as adopted instead)
 - `POST /api/animals/{animalId}/applications`: submits an adoption application for an animal (201 if submitted, 400 if the data is invalid, 404 if the animal is not found, 409 if the animal is not available for adoption)
 - `PATCH /api/applications/{id}/approve`: approves a pending application; the animal is marked as adopted and its other pending applications are rejected (200 if approved, 404 if the application is not found, 409 if it is not pending)
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
@@ -44,6 +44,7 @@ All errors return the same format:
 - `Invalid request parameter`: a path or query parameter has the wrong type, e.g. `/api/animals/abc`; `errors` maps the parameter to the allowed values or the invalid value
 - `<Resource> not found with id <id>` (404): a referenced resource does not exist, e.g. `"Association not found with id 999"`; `errors` is empty
 - Business rule violation (409): the request conflicts with the current state of a resource, e.g. `"Animal with id 3 is not available for adoption."`; `errors` is empty
+- Data conflict (409): the request would break the integrity of stored data; the message is always `"The request conflicts with existing data."`, without database details; `errors` is empty
 
 ## MVP Scope
 
@@ -74,7 +75,7 @@ All errors return the same format:
 
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
-2. Associations + adoption applications (business rules + unit tests) (in progress: business rules and unit tests done; listing applications waits for association login)
+2. Associations + adoption applications (business rules + unit tests) (done; listing an animal's applications returns with association login in milestone 3)
 3. Association login (Spring Security) + protected endpoints
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
