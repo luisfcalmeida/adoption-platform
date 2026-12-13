@@ -44,7 +44,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleInvalidJson(HttpMessageNotReadableException ex) {
+        // The JSON reader may wrap the size-limit exception; it's still a 413, not a malformed request.
+        if (ex.getMostSpecificCause() instanceof RequestBodyTooLargeException tooLarge) {
+            return handleRequestBodyTooLarge(tooLarge);
+        }
         return error(HttpStatus.BAD_REQUEST, "Malformed JSON request");
+    }
+
+    @ExceptionHandler(RequestBodyTooLargeException.class)
+    public ResponseEntity<ErrorResponse> handleRequestBodyTooLarge(RequestBodyTooLargeException ex) {
+        return error(HttpStatus.CONTENT_TOO_LARGE, messageFor(HttpStatus.CONTENT_TOO_LARGE));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -140,6 +149,9 @@ public class GlobalExceptionHandler {
         }
         if (status.value() == HttpStatus.NOT_FOUND.value()) {
             return "Resource not found";
+        }
+        if (status.value() == HttpStatus.CONTENT_TOO_LARGE.value()) {
+            return "Request body too large";
         }
         HttpStatus knownStatus = HttpStatus.resolve(status.value());
         if (knownStatus == null) {
