@@ -9,6 +9,8 @@ import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,9 @@ class AdoptionApplicationServiceTest {
 
     @Mock
     private AnimalRepository animalRepository;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private AdoptionApplicationService service;
@@ -70,11 +75,12 @@ class AdoptionApplicationServiceTest {
 
         @Test
         void savesPendingApplicationWhenAnimalIsAvailable() {
-            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
             returnSavedEntity();
 
             AdoptionApplication result = service.submit(request, ANIMAL_ID);
 
+            verify(entityManager).lock(animal, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
             assertThat(result.getStatus()).isEqualTo(ApplicationStatus.PENDING);
             assertThat(result.getAnimal()).isSameAs(animal);
             assertThat(result.getApplicantName()).isEqualTo("Ana Silva");
@@ -86,7 +92,7 @@ class AdoptionApplicationServiceTest {
 
         @Test
         void throwsBusinessRuleExceptionWhenSameEmailAlreadyHasPendingApplication() {
-            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
             when(adoptionApplicationRepository.existsByAnimalAndApplicantEmailIgnoreCaseAndStatus(
                     animal, "ana@example.com", ApplicationStatus.PENDING)).thenReturn(true);
 
@@ -95,12 +101,14 @@ class AdoptionApplicationServiceTest {
                     .hasMessage("There is already a pending application with this email for animal with id 1.")
                     .message().doesNotContain("ana@example.com");
 
+            verify(entityManager, never()).lock(any(), any());
+
             verify(adoptionApplicationRepository, never()).save(any());
         }
 
         @Test
         void newApplicationIsNotReviewedYet() {
-            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
             returnSavedEntity();
 
             AdoptionApplication result = service.submit(request, ANIMAL_ID);
@@ -112,18 +120,20 @@ class AdoptionApplicationServiceTest {
         @Test
         void throwsBusinessRuleExceptionWhenAnimalIsAdopted() {
             animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
-            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
 
             assertThatThrownBy(() -> service.submit(request, ANIMAL_ID))
                     .isInstanceOf(BusinessRuleException.class)
                     .hasMessage("Animal with id 1 is not available for adoption.");
+
+            verify(entityManager, never()).lock(any(), any());
 
             verify(adoptionApplicationRepository, never()).save(any());
         }
 
         @Test
         void throwsResourceNotFoundExceptionWhenAnimalDoesNotExist() {
-            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.empty());
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.submit(request, ANIMAL_ID))
                     .isInstanceOf(ResourceNotFoundException.class)

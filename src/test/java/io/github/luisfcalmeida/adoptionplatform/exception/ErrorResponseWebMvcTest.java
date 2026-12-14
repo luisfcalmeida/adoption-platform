@@ -1,17 +1,23 @@
 package io.github.luisfcalmeida.adoptionplatform.exception;
 
+import io.github.luisfcalmeida.adoptionplatform.config.ClientIpResolver;
 import io.github.luisfcalmeida.adoptionplatform.controller.AnimalController;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,6 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * no database is needed.
  */
 @WebMvcTest(AnimalController.class)
+@Import(ClientIpResolver.class) // a plain @Component that RequestLoggingFilter needs; @WebMvcTest only loads web beans
+@ExtendWith(OutputCaptureExtension.class)
 class ErrorResponseWebMvcTest {
 
     private static final String VALID_ANIMAL_JSON = """
@@ -156,6 +164,18 @@ class ErrorResponseWebMvcTest {
                                     + "\"description\": \"" + longDescription + "\"}"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors.description").value("size must be between 0 and 2000"));
+        }
+
+        @Test
+        void validationFailureIsLoggedWithFieldNamesButNotTheRejectedValues(CapturedOutput output) throws Exception {
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
+                             "photoUrl": "javascript:alert('secret-value')"}
+                            """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().exists("X-Request-Id"));
+
+            assertThat(output).contains("Validation failed on fields [photoUrl]").doesNotContain("secret-value");
         }
 
         @Test

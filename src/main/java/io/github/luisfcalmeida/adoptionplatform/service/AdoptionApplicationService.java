@@ -9,6 +9,8 @@ import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,15 +22,18 @@ public class AdoptionApplicationService {
 
     private final AdoptionApplicationRepository adoptionApplicationRepository;
     private final AnimalRepository animalRepository;
+    private final EntityManager entityManager;
 
-    public AdoptionApplicationService(AdoptionApplicationRepository adoptionApplicationRepository, AnimalRepository animalRepository) {
+    public AdoptionApplicationService(AdoptionApplicationRepository adoptionApplicationRepository, AnimalRepository animalRepository,
+                                      EntityManager entityManager) {
         this.adoptionApplicationRepository = adoptionApplicationRepository;
         this.animalRepository = animalRepository;
+        this.entityManager = entityManager;
     }
 
     @Transactional
     public AdoptionApplication submit(CreateApplicationRequest request, Long animalId) {
-        Optional<Animal> optionalAnimal = animalRepository.findWithVersionIncrementById(animalId);
+        Optional<Animal> optionalAnimal = animalRepository.findById(animalId);
 
         if (optionalAnimal.isEmpty()) {
             throw new ResourceNotFoundException("Animal not found with id " + animalId);
@@ -44,6 +49,11 @@ public class AdoptionApplicationService {
                 animal, request.applicantEmail(), ApplicationStatus.PENDING)) {
             throw new BusinessRuleException("There is already a pending application with this email for animal with id " + animalId + ".");
         }
+
+        // Only now that the application will be saved: increment the animal's version at commit. If the animal was
+        // adopted since it was read above, the version check fails and this submission is rolled back (409).
+        // Locking after the checks (not when loading) avoids a Hibernate warning when a refused submission rolls back.
+        entityManager.lock(animal, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
 
         AdoptionApplication adoptionApplication = new AdoptionApplication(
                 animal,
