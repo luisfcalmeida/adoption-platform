@@ -7,6 +7,9 @@ import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAdoptionStatusRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -14,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "Animals")
 @RestController
 @RequestMapping("/api/animals")
 public class AnimalController {
@@ -26,12 +30,19 @@ public class AnimalController {
 
     public static final int MAX_PAGE_SIZE = 100;
 
+    @Operation(summary = "List animals, one page at a time, ordered by id")
+    @ApiResponse(responseCode = "200", description = "A page of animals")
+    @ApiResponse(responseCode = "400", description = "`page` or `size` is out of range or not a number")
     @GetMapping
     public PageResponse<AnimalResponse> getAnimals(@RequestParam(defaultValue = "0") @Min(0) int page,
                                                    @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
         return PageResponse.from(animalService.findPage(page, size), AnimalResponse::from);
     }
 
+    @Operation(summary = "Get one animal")
+    @ApiResponse(responseCode = "200", description = "The animal")
+    @ApiResponse(responseCode = "400", description = "`id` is not a number")
+    @ApiResponse(responseCode = "404", description = "Animal not found")
     @GetMapping("/{id}")
     public AnimalResponse getAnimalById(@PathVariable Long id) {
         return animalService.findById(id)
@@ -39,12 +50,21 @@ public class AnimalController {
                 .orElseThrow(() -> animalNotFound(id));
     }
 
+    @Operation(summary = "Create an animal")
+    @ApiResponse(responseCode = "201", description = "Animal created")
+    @ApiResponse(responseCode = "400", description = "Invalid data; `errors` lists each field")
+    @ApiResponse(responseCode = "404", description = "Association not found")
     @PostMapping
     public ResponseEntity<AnimalResponse> createAnimal(@Valid @RequestBody CreateAnimalRequest request) {
         AnimalResponse createdAnimal = AnimalResponse.from(animalService.create(request));
         return ResponseEntity.status(HttpStatus.CREATED).body(createdAnimal);
     }
 
+    @Operation(summary = "Replace an animal's data (omitted optional fields are cleared)")
+    @ApiResponse(responseCode = "200", description = "Animal updated")
+    @ApiResponse(responseCode = "400", description = "Invalid data; `errors` lists each field")
+    @ApiResponse(responseCode = "404", description = "Animal not found")
+    @ApiResponse(responseCode = "409", description = "Changed by another request at the same moment; retrying is safe")
     @PutMapping("/{id}")
     public AnimalResponse updateAnimal(@PathVariable Long id, @Valid @RequestBody UpdateAnimalRequest request) {
         return animalService.update(id, request)
@@ -52,6 +72,11 @@ public class AnimalController {
                 .orElseThrow(() -> animalNotFound(id));
     }
 
+    @Operation(summary = "Change an animal's adoption status; ADOPTED also rejects its pending applications")
+    @ApiResponse(responseCode = "200", description = "Status changed")
+    @ApiResponse(responseCode = "400", description = "Status missing or invalid")
+    @ApiResponse(responseCode = "404", description = "Animal not found")
+    @ApiResponse(responseCode = "409", description = "Changed by another request at the same moment; retrying is safe")
     @PatchMapping("/{id}/status")
     public AnimalResponse updateAdoptionStatus(@PathVariable Long id, @Valid @RequestBody UpdateAdoptionStatusRequest request) {
         return animalService.updateAdoptionStatus(id, request)
@@ -59,6 +84,10 @@ public class AnimalController {
                 .orElseThrow(() -> animalNotFound(id));
     }
 
+    @Operation(summary = "Delete an animal")
+    @ApiResponse(responseCode = "204", description = "Animal deleted")
+    @ApiResponse(responseCode = "404", description = "Animal not found")
+    @ApiResponse(responseCode = "409", description = "The animal has adoption applications; mark it as adopted instead")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteAnimal(@PathVariable Long id) {
         if (!animalService.delete(id)) {

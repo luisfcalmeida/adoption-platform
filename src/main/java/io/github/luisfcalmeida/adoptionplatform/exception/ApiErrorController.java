@@ -1,6 +1,7 @@
 package io.github.luisfcalmeida.adoptionplatform.exception;
 
 import io.github.luisfcalmeida.adoptionplatform.dto.ErrorResponse;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.webmvc.error.ErrorController;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
  * (for example, thrown by a servlet filter or rejected by Tomcat) are forwarded here,
  * so they also get the {@link ErrorResponse} format instead of Spring's default body.
  */
+@Hidden // Spring's internal error path, not part of the API
 @RestController
 public class ApiErrorController implements ErrorController {
 

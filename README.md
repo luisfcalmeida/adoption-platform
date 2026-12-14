@@ -45,7 +45,7 @@ Every response has an `X-Request-Id` header, and every log line written while ha
 Behind Cloudflare and Render the client IP is read from `CF-Connecting-IP`, which Cloudflare always overwrites; `X-Forwarded-For` is never trusted. In production, `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` turns the logs into one JSON object per line.
 
 ## Error responses
-All errors return the same JSON format, whatever the client's `Accept` header:
+All errors return the same JSON format, whatever the client's `Accept` header. Swagger UI lists the status codes of every endpoint.
 
 ```json
 {
@@ -71,6 +71,10 @@ All errors return the same JSON format, whatever the client's `Accept` header:
 - `Too many requests` (429): the client went over a rate limit; the `Retry-After` header says how many seconds to wait; `errors` is empty
 - `Request body too large` (413): the request body is larger than 64 KB; `errors` is empty
 - `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable, which is reported after at most 5 seconds); no details are exposed, and the error is logged
+
+## Known limitations
+- **Applicant emails aren't verified.** Anyone can submit an application with someone else's email address. The rate limit (10 applications per hour per IP) and the rule of one pending application per email and animal limit the abuse; a confirmation link can be added once the platform sends emails.
+- **No authentication yet.** Until associations can log in, every endpoint is public, including creating, changing and deleting animals and reviewing applications.
 
 ## MVP Scope
 
