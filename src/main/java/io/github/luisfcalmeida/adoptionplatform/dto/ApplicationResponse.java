@@ -13,6 +13,7 @@ public record ApplicationResponse(
         String message,
         ApplicationStatus status,
         Instant createdAt,
+        Instant reviewedAt,
         Long animalId
 ) {
     public static ApplicationResponse from(AdoptionApplication adoptionApplication) {
@@ -24,6 +25,7 @@ public record ApplicationResponse(
                 adoptionApplication.getMessage(),
                 adoptionApplication.getStatus(),
                 adoptionApplication.getCreatedAt(),
+                adoptionApplication.getReviewedAt(),
                 adoptionApplication.getAnimal().getId()
         );
     }

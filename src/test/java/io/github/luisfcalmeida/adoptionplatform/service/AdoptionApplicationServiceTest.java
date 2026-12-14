@@ -70,7 +70,7 @@ class AdoptionApplicationServiceTest {
 
         @Test
         void savesPendingApplicationWhenAnimalIsAvailable() {
-            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
             returnSavedEntity();
 
             AdoptionApplication result = service.submit(request, ANIMAL_ID);
@@ -84,11 +84,35 @@ class AdoptionApplicationServiceTest {
             verify(adoptionApplicationRepository).save(result);
         }
 
+        @Test
+        void throwsBusinessRuleExceptionWhenSameEmailAlreadyHasPendingApplication() {
+            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(adoptionApplicationRepository.existsByAnimalAndApplicantEmailIgnoreCaseAndStatus(
+                    animal, "ana@example.com", ApplicationStatus.PENDING)).thenReturn(true);
+
+            assertThatThrownBy(() -> service.submit(request, ANIMAL_ID))
+                    .isInstanceOf(BusinessRuleException.class)
+                    .hasMessage("There is already a pending application with this email for animal with id 1.")
+                    .message().doesNotContain("ana@example.com");
+
+            verify(adoptionApplicationRepository, never()).save(any());
+        }
+
+        @Test
+        void newApplicationIsNotReviewedYet() {
+            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            returnSavedEntity();
+
+            AdoptionApplication result = service.submit(request, ANIMAL_ID);
+
+            assertThat(result.getReviewedAt()).isNull();
+        }
+
         // Rule 1: an application can only be submitted to an AVAILABLE animal.
         @Test
         void throwsBusinessRuleExceptionWhenAnimalIsAdopted() {
             animal.setAdoptionStatus(AdoptionStatus.ADOPTED);
-            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.of(animal));
 
             assertThatThrownBy(() -> service.submit(request, ANIMAL_ID))
                     .isInstanceOf(BusinessRuleException.class)
@@ -99,7 +123,7 @@ class AdoptionApplicationServiceTest {
 
         @Test
         void throwsResourceNotFoundExceptionWhenAnimalDoesNotExist() {
-            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.empty());
+            when(animalRepository.findWithVersionIncrementById(ANIMAL_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.submit(request, ANIMAL_ID))
                     .isInstanceOf(ResourceNotFoundException.class)
@@ -192,8 +216,10 @@ class AdoptionApplicationServiceTest {
             AdoptionApplication result = service.approve(APPLICATION_ID);
 
             assertThat(result.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
+            assertThat(result.getReviewedAt()).isNotNull();
             assertThat(animal.getAdoptionStatus()).isEqualTo(AdoptionStatus.ADOPTED);
             assertThat(otherPending.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(otherPending.getReviewedAt()).isNotNull();
             verify(adoptionApplicationRepository).save(application);
             verify(animalRepository).save(animal);
             verify(adoptionApplicationRepository).save(otherPending);
@@ -210,6 +236,7 @@ class AdoptionApplicationServiceTest {
                     .hasMessage("Application with id 10 is not pending.");
 
             assertThat(application.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(application.getReviewedAt()).isNull();
             assertThat(animal.getAdoptionStatus()).isEqualTo(AdoptionStatus.AVAILABLE);
             verify(adoptionApplicationRepository, never()).save(any());
             verify(animalRepository, never()).save(any());
@@ -239,6 +266,7 @@ class AdoptionApplicationServiceTest {
             AdoptionApplication result = service.reject(APPLICATION_ID);
 
             assertThat(result.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(result.getReviewedAt()).isNotNull();
             assertThat(animal.getAdoptionStatus()).isEqualTo(AdoptionStatus.AVAILABLE);
             verify(adoptionApplicationRepository).save(application);
             verify(animalRepository, never()).save(any());
@@ -285,6 +313,8 @@ class AdoptionApplicationServiceTest {
             assertThat(animal.getAdoptionStatus()).isEqualTo(AdoptionStatus.ADOPTED);
             assertThat(first.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
             assertThat(second.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
+            assertThat(first.getReviewedAt()).isNotNull();
+            assertThat(second.getReviewedAt()).isNotNull();
             verify(animalRepository).save(animal);
             verify(adoptionApplicationRepository).save(first);
             verify(adoptionApplicationRepository).save(second);

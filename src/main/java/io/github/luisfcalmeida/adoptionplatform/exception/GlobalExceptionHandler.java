@@ -6,6 +6,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -108,6 +109,14 @@ public class GlobalExceptionHandler {
         log.warn("Data integrity violation (constraint: {})", constraintName);
 
         return error(HttpStatus.CONFLICT, "The request conflicts with existing data.");
+    }
+
+    /** Two requests changed the same data at the same time; the second one is rolled back. */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleConcurrentUpdate(OptimisticLockingFailureException ex) {
+        log.warn("Concurrent update rejected by optimistic locking");
+
+        return error(HttpStatus.CONFLICT, "The resource was changed by another request. Please try again.");
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

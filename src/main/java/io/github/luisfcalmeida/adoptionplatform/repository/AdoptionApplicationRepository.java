@@ -17,4 +17,6 @@ public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApp
 
     boolean existsByAnimalId(Long animalId);
 
+    boolean existsByAnimalAndApplicantEmailIgnoreCaseAndStatus(Animal animal, String applicantEmail, ApplicationStatus status);
+
 }

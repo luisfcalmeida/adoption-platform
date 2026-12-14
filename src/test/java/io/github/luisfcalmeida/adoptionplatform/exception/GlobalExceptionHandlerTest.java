@@ -4,6 +4,7 @@ import io.github.luisfcalmeida.adoptionplatform.dto.ErrorResponse;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -83,5 +84,17 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().message()).isEqualTo("Request body too large");
+    }
+
+    @Test
+    void concurrentUpdateReturns409AskingToRetry() {
+        ResponseEntity<ErrorResponse> response = handler.handleConcurrentUpdate(
+                new ObjectOptimisticLockingFailureException("io.github.luisfcalmeida.adoptionplatform.entity.Animal", 1L));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message())
+                .isEqualTo("The resource was changed by another request. Please try again.")
+                .doesNotContain("entity", "Animal");
     }
 }

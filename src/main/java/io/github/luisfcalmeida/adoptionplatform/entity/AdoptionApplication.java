@@ -42,6 +42,13 @@ public class AdoptionApplication {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** When the application was approved or rejected; null while it's pending. */
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Version
+    private Long version;
+
     public AdoptionApplication() {
     }
 
@@ -89,7 +96,17 @@ public class AdoptionApplication {
         return id;
     }
 
+    public Instant getReviewedAt() {
+        return reviewedAt;
+    }
+
     public void setStatus(ApplicationStatus applicationStatus) {
         this.status = applicationStatus;
+    }
+
+    /** Approves or rejects the application and records when. */
+    public void review(ApplicationStatus decision) {
+        this.status = decision;
+        this.reviewedAt = Instant.now();
     }
 }
