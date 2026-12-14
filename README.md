@@ -33,6 +33,9 @@ A web platform that connects animal rescue associations with people looking to a
 - `applicantPhone` (optional): digits with optional single spaces, optionally starting with `+`, e.g. `+351 912 345 678`; at least 6 digits.
 - Validation messages are always in English.
 
+## Security headers
+Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). Swagger UI gets a policy that only lets it load its own files. API responses (`/api/**`) also send `Cache-Control: no-store`.
+
 ## Error responses
 All errors return the same JSON format, whatever the client's `Accept` header:
 
