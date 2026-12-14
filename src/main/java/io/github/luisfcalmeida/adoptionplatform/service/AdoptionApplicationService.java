@@ -26,8 +26,9 @@ public class AdoptionApplicationService {
         this.animalRepository = animalRepository;
     }
 
+    @Transactional
     public AdoptionApplication submit(CreateApplicationRequest request, Long animalId) {
-        Optional<Animal> optionalAnimal = animalRepository.findById(animalId);
+        Optional<Animal> optionalAnimal = animalRepository.findWithVersionIncrementById(animalId);
 
         if (optionalAnimal.isEmpty()) {
             throw new ResourceNotFoundException("Animal not found with id " + animalId);
@@ -37,6 +38,11 @@ public class AdoptionApplicationService {
 
         if (animal.getAdoptionStatus() != AdoptionStatus.AVAILABLE) {
             throw new BusinessRuleException("Animal with id " + animalId + " is not available for adoption.");
+        }
+
+        if (adoptionApplicationRepository.existsByAnimalAndApplicantEmailIgnoreCaseAndStatus(
+                animal, request.applicantEmail(), ApplicationStatus.PENDING)) {
+            throw new BusinessRuleException("There is already a pending application with this email for animal with id " + animalId + ".");
         }
 
         AdoptionApplication adoptionApplication = new AdoptionApplication(
@@ -85,7 +91,7 @@ public class AdoptionApplicationService {
     public AdoptionApplication approve(Long applicationId) {
         AdoptionApplication application = findPendingApplication(applicationId);
 
-        application.setStatus(ApplicationStatus.APPROVED);
+        application.review(ApplicationStatus.APPROVED);
         adoptionApplicationRepository.save(application);
 
         markAnimalAsAdopted(application.getAnimal());
@@ -93,10 +99,11 @@ public class AdoptionApplicationService {
         return application;
     }
 
+    @Transactional
     public AdoptionApplication reject(Long applicationId) {
         AdoptionApplication application = findPendingApplication(applicationId);
 
-        application.setStatus(ApplicationStatus.REJECTED);
+        application.review(ApplicationStatus.REJECTED);
 
         return adoptionApplicationRepository.save(application);
     }
@@ -110,7 +117,7 @@ public class AdoptionApplicationService {
                 adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING);
 
         for (AdoptionApplication pendingApplication : pendingApplications) {
-            pendingApplication.setStatus(ApplicationStatus.REJECTED);
+            pendingApplication.review(ApplicationStatus.REJECTED);
             adoptionApplicationRepository.save(pendingApplication);
         }
     }

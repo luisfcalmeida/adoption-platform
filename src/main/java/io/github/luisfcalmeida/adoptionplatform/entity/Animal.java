@@ -57,6 +57,11 @@ public class Animal {
     @JoinColumn(name = "association_id", nullable = false)
     private Association association;
 
+    // Optimistic locking: Hibernate adds "AND version = ?" to every update and increments it,
+    // so a request working on an outdated copy fails instead of overwriting newer data.
+    @Version
+    private Long version;
+
     public Animal() {
     }
 
