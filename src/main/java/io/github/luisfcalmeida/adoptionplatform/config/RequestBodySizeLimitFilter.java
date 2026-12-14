@@ -8,6 +8,8 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -27,6 +29,7 @@ import java.nio.charset.StandardCharsets;
  * </ul>
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RequestBodySizeLimitFilter extends OncePerRequestFilter {
 
     /** The largest valid request (an animal with a 2000-character description) is far below this. */

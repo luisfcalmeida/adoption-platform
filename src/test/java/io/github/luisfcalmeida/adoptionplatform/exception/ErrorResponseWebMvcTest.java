@@ -93,6 +93,23 @@ class ErrorResponseWebMvcTest {
     class RequestErrors {
 
         @Test
+        void errorResponsesAlsoCarryTheSecurityHeaders() throws Exception {
+            mockMvc.perform(get("/api/does-not-exist"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(header().exists("Content-Security-Policy"))
+                    .andExpect(header().exists("Strict-Transport-Security"));
+        }
+
+        @Test
+        void rejectedOversizedBodyAlsoCarriesTheSecurityHeaders() throws Exception {
+            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("a".repeat(70 * 1024)))
+                    .andExpect(status().isContentTooLarge())
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        }
+
+        @Test
         void unknownRouteReturns404WithErrorResponse() throws Exception {
             mockMvc.perform(get("/api/does-not-exist"))
                     .andExpect(status().isNotFound())
