@@ -26,6 +26,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeSet;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -39,6 +40,8 @@ public class GlobalExceptionHandler {
         for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
             errors.put(fieldError.getField(), fieldError.getDefaultMessage());
         }
+        // Field names only: the rejected values may be personal data.
+        log.info("Validation failed on fields {}", new TreeSet<>(errors.keySet()));
 
         return error(HttpStatus.BAD_REQUEST, "Validation failed", errors);
     }
@@ -49,11 +52,13 @@ public class GlobalExceptionHandler {
         if (ex.getMostSpecificCause() instanceof RequestBodyTooLargeException tooLarge) {
             return handleRequestBodyTooLarge(tooLarge);
         }
+        log.info("Malformed JSON request");
         return error(HttpStatus.BAD_REQUEST, "Malformed JSON request");
     }
 
     @ExceptionHandler(RequestBodyTooLargeException.class)
     public ResponseEntity<ErrorResponse> handleRequestBodyTooLarge(RequestBodyTooLargeException ex) {
+        log.warn("Request body over the size limit rejected");
         return error(HttpStatus.CONTENT_TOO_LARGE, messageFor(HttpStatus.CONTENT_TOO_LARGE));
     }
 
@@ -67,6 +72,7 @@ public class GlobalExceptionHandler {
         } else {
             errors.put(ex.getName(), "invalid value '" + ex.getValue() + "'");
         }
+        log.info("Invalid value for request parameter '{}'", ex.getName());
 
         return error(HttpStatus.BAD_REQUEST, "Invalid request parameter", errors);
     }
@@ -126,6 +132,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessRuleException.class)
     public ResponseEntity<ErrorResponse> handleBusinessRuleException(BusinessRuleException ex) {
+        // Business rule messages only contain ids, never personal data.
+        log.info("Business rule violation: {}", ex.getMessage());
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
