@@ -10,9 +10,11 @@ import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -28,8 +30,9 @@ public class AnimalService {
         this.adoptionApplicationService = adoptionApplicationService;
     }
 
-    public List<Animal> findAll() {
-        return animalRepository.findAll();
+    /** One page of animals, always in the same order (by id) so pages don't overlap or skip animals. */
+    public Page<Animal> findPage(int page, int size) {
+        return animalRepository.findAll(PageRequest.of(page, size, Sort.by("id")));
     }
 
     public Optional<Animal> findById(Long id) {

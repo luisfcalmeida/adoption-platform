@@ -1,5 +1,6 @@
 package io.github.luisfcalmeida.adoptionplatform.service;
 
+import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
@@ -9,6 +10,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +37,18 @@ class AnimalServiceTest {
 
     @InjectMocks
     private AnimalService service;
+
+    @Nested
+    class FindPage {
+
+        @Test
+        void asksForTheRequestedPageSortedById() {
+            Page<Animal> page = Page.empty();
+            when(animalRepository.findAll(PageRequest.of(2, 10, Sort.by("id")))).thenReturn(page);
+
+            assertThat(service.findPage(2, 10)).isSameAs(page);
+        }
+    }
 
     @Nested
     class Delete {

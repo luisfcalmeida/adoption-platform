@@ -16,7 +16,7 @@ A web platform that connects animal rescue associations with people looking to a
 - Open `http://localhost:8080/api/animals`
 
 ## API endpoints
-- `GET /api/animals`: returns all animals
+- `GET /api/animals?page=0&size=20`: returns one page of animals, ordered by id. `page` starts at 0 (default 0); `size` is 1 to 100 (default 20). The response is `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}` (400 if `page` or `size` is out of range)
 - `GET /api/animals/{id}`: returns a single animal by its id (200 if it exists, 404 if it doesn't)
 - `POST /api/animals`: creates an animal for an association (201 if created, 400 if the data is invalid, 404 if the association is not found)
 - `PUT /api/animals/{id}`: replaces an animal's data; optional fields that are omitted are cleared (200 if updated, 400 if the data is invalid, 404 if the animal is not found)
@@ -32,6 +32,9 @@ A web platform that connects animal rescue associations with people looking to a
 - `photoUrl`: an `https://` URL (at most 500 characters) or a bundled photo such as `/images/buddy.jpg` (`jpg`, `jpeg`, `png` or `webp`). Other schemes, including `http:`, `javascript:` and `data:`, are rejected.
 - `applicantPhone` (optional): digits with optional single spaces, optionally starting with `+`, e.g. `+351 912 345 678`; at least 6 digits.
 - Validation messages are always in English.
+
+## Rate limits
+Each client IP can make up to 120 API requests per minute, and submit up to 10 adoption applications per hour (on top of the general limit). Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
 
 ## Security headers
 Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). Swagger UI gets a policy that only lets it load its own files. API responses (`/api/**`) also send `Cache-Control: no-store`.
@@ -65,8 +68,9 @@ All errors return the same JSON format, whatever the client's `Accept` header:
 - `Resource not found` (404): the URL doesn't match any endpoint; `errors` is empty
 - `Method not allowed` (405): the endpoint exists but not for that HTTP method; the `Allow` header lists the supported ones
 - `Unsupported media type` (415): the request body isn't JSON; `errors` says `"Content-Type": "must be application/json"`
+- `Too many requests` (429): the client went over a rate limit; the `Retry-After` header says how many seconds to wait; `errors` is empty
 - `Request body too large` (413): the request body is larger than 64 KB; `errors` is empty
-- `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable); no details are exposed, and the error is logged
+- `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable, which is reported after at most 5 seconds); no details are exposed, and the error is logged
 
 ## MVP Scope
 

@@ -20,6 +20,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -73,6 +74,16 @@ public class GlobalExceptionHandler {
             errors.put(ex.getName(), "invalid value '" + ex.getValue() + "'");
         }
         log.info("Invalid value for request parameter '{}'", ex.getName());
+
+        return error(HttpStatus.BAD_REQUEST, "Invalid request parameter", errors);
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse> handleParameterValidation(HandlerMethodValidationException ex) {
+        Map<String, String> errors = new HashMap<>();
+        ex.getParameterValidationResults().forEach(result -> result.getResolvableErrors().forEach(
+                resolvable -> errors.put(result.getMethodParameter().getParameterName(), resolvable.getDefaultMessage())));
+        log.info("Invalid value for request parameters {}", new TreeSet<>(errors.keySet()));
 
         return error(HttpStatus.BAD_REQUEST, "Invalid request parameter", errors);
     }

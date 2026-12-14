@@ -11,17 +11,24 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -214,11 +221,59 @@ class ErrorResponseWebMvcTest {
     }
 
     @Nested
+    class Pagination {
+
+        @Test
+        void listReturnsAPageWithItsMetadata() throws Exception {
+            when(animalService.findPage(1, 2)).thenReturn(new PageImpl<>(List.of(), PageRequest.of(1, 2), 5));
+
+            mockMvc.perform(get("/api/animals").param("page", "1").param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content").isArray())
+                    .andExpect(jsonPath("$.page").value(1))
+                    .andExpect(jsonPath("$.size").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3));
+        }
+
+        @Test
+        void defaultsToTheFirstPageOf20() throws Exception {
+            when(animalService.findPage(0, 20)).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+            mockMvc.perform(get("/api/animals")).andExpect(status().isOk());
+
+            verify(animalService).findPage(0, 20);
+        }
+
+        @Test
+        void sizeAboveTheMaximumReturns400() throws Exception {
+            mockMvc.perform(get("/api/animals").param("size", "101"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Invalid request parameter"))
+                    .andExpect(jsonPath("$.errors.size").value("must be less than or equal to 100"));
+        }
+
+        @Test
+        void negativePageReturns400() throws Exception {
+            mockMvc.perform(get("/api/animals").param("page", "-1"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.page").value("must be greater than or equal to 0"));
+        }
+
+        @Test
+        void nonNumericSizeReturns400() throws Exception {
+            mockMvc.perform(get("/api/animals").param("size", "lots"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.size").value("invalid value 'lots'"));
+        }
+    }
+
+    @Nested
     class UnexpectedErrors {
 
         @Test
         void unexpectedExceptionReturnsGeneric500WithoutDetails() throws Exception {
-            when(animalService.findAll()).thenThrow(new IllegalStateException("connection to db-host:5432 refused"));
+            when(animalService.findPage(anyInt(), anyInt())).thenThrow(new IllegalStateException("connection to db-host:5432 refused"));
 
             mockMvc.perform(get("/api/animals"))
                     .andExpect(status().isInternalServerError())
