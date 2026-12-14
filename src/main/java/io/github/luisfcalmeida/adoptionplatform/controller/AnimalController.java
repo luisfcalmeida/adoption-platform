@@ -2,16 +2,17 @@ package io.github.luisfcalmeida.adoptionplatform.controller;
 
 import io.github.luisfcalmeida.adoptionplatform.dto.AnimalResponse;
 import io.github.luisfcalmeida.adoptionplatform.dto.CreateAnimalRequest;
+import io.github.luisfcalmeida.adoptionplatform.dto.PageResponse;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAdoptionStatusRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/animals")
@@ -23,11 +24,12 @@ public class AnimalController {
         this.animalService = animalService;
     }
 
+    public static final int MAX_PAGE_SIZE = 100;
+
     @GetMapping
-    public List<AnimalResponse> getAnimals() {
-        return animalService.findAll().stream()
-                .map(AnimalResponse::from)
-                .toList();
+    public PageResponse<AnimalResponse> getAnimals(@RequestParam(defaultValue = "0") @Min(0) int page,
+                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
+        return PageResponse.from(animalService.findPage(page, size), AnimalResponse::from);
     }
 
     @GetMapping("/{id}")
