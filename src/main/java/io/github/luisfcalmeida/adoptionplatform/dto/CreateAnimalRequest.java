@@ -19,6 +19,5 @@ public record CreateAnimalRequest(
         @NotNull AnimalSpecies species,
         AnimalSize size,
         @NotNull AnimalSex sex,
-        @PastOrPresent LocalDate birthDate,
-        @NotNull Long associationId) {
+        @PastOrPresent LocalDate birthDate) {
 }

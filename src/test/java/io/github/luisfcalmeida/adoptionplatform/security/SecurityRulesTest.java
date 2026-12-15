@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityRulesTest {
 
     private static final String ANIMAL_JSON = """
-            {"name": "Buddy", "species": "DOG", "sex": "MALE", "size": "MEDIUM", "associationId": 1}
+            {"name": "Buddy", "species": "DOG", "sex": "MALE", "size": "MEDIUM"}
             """;
 
     @Autowired
@@ -104,7 +104,7 @@ class SecurityRulesTest {
 
         @Test
         void writeWithTheCsrfTokenIsAllowed() throws Exception {
-            when(animalService.delete(1L)).thenReturn(true);
+            when(animalService.delete(1L, 1L)).thenReturn(true);
 
             mockMvc.perform(delete("/api/animals/1").with(asAssociation())).andExpect(status().isNoContent());
         }

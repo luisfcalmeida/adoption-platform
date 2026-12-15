@@ -77,7 +77,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void putReturns404WithErrorResponse() throws Exception {
-            when(animalService.update(anyLong(), any())).thenReturn(Optional.empty());
+            when(animalService.update(anyLong(), any(), anyLong())).thenReturn(Optional.empty());
 
             mockMvc.perform(put("/api/animals/99").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
                     .andExpect(status().isNotFound())
@@ -86,7 +86,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void patchStatusReturns404WithErrorResponse() throws Exception {
-            when(animalService.updateAdoptionStatus(anyLong(), any())).thenReturn(Optional.empty());
+            when(animalService.updateAdoptionStatus(anyLong(), any(), anyLong())).thenReturn(Optional.empty());
 
             mockMvc.perform(patch("/api/animals/99/status").with(asAssociation())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -97,7 +97,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void deleteReturns404WithErrorResponse() throws Exception {
-            when(animalService.delete(99L)).thenReturn(false);
+            when(animalService.delete(99L, 1L)).thenReturn(false);
 
             mockMvc.perform(delete("/api/animals/99").with(asAssociation()))
                     .andExpect(status().isNotFound())
@@ -154,7 +154,7 @@ class ErrorResponseWebMvcTest {
         @Test
         void invalidPhotoUrlReturns400WithFieldMessage() throws Exception {
             mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("""
-                            {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
+                            {"name": "Buddy", "species": "DOG", "sex": "MALE",
                              "photoUrl": "javascript:alert(1)"}
                             """))
                     .andExpect(status().isBadRequest())
@@ -168,7 +168,7 @@ class ErrorResponseWebMvcTest {
 
             mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON)
                             .header("Accept-Language", "pt-PT")
-                            .content("{\"name\": \"Buddy\", \"species\": \"DOG\", \"sex\": \"MALE\", \"associationId\": 1, "
+                            .content("{\"name\": \"Buddy\", \"species\": \"DOG\", \"sex\": \"MALE\", "
                                     + "\"description\": \"" + longDescription + "\"}"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors.description").value("size must be between 0 and 2000"));
@@ -177,7 +177,7 @@ class ErrorResponseWebMvcTest {
         @Test
         void validationFailureIsLoggedWithFieldNamesButNotTheRejectedValues(CapturedOutput output) throws Exception {
             mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("""
-                            {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
+                            {"name": "Buddy", "species": "DOG", "sex": "MALE",
                              "photoUrl": "javascript:alert('secret-value')"}
                             """))
                     .andExpect(status().isBadRequest())

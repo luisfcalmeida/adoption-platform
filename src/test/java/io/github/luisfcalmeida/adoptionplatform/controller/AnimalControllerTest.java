@@ -10,6 +10,7 @@ import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSex;
 import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSize;
 import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSpecies;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
+import io.github.luisfcalmeida.adoptionplatform.exception.NotOwnerException;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
 import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +54,7 @@ class AnimalControllerTest {
 
     private static final String ANIMAL_JSON = """
             {"name": "Buddy", "description": "Friendly", "photoUrl": "/images/buddy.jpg", "species": "DOG",
-             "size": "MEDIUM", "sex": "MALE", "birthDate": "2020-05-01", "associationId": 7}
+             "size": "MEDIUM", "sex": "MALE", "birthDate": "2020-05-01"}
             """;
 
     @Autowired
@@ -110,45 +111,66 @@ class AnimalControllerTest {
 
         @Test
         void createReturns201WithTheNewAnimal() throws Exception {
-            when(animalService.create(any())).thenReturn(buddy);
+            when(animalService.create(any(), eq(1L))).thenReturn(buddy);
 
             mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.id").value(1))
                     .andExpect(jsonPath("$.name").value("Buddy"));
 
-            verify(animalService).create(new CreateAnimalRequest("Buddy", "Friendly", "/images/buddy.jpg",
-                    AnimalSpecies.DOG, AnimalSize.MEDIUM, AnimalSex.MALE, LocalDate.of(2020, 5, 1), 7L));
+            verify(animalService).create(eq(new CreateAnimalRequest("Buddy", "Friendly", "/images/buddy.jpg",
+                    AnimalSpecies.DOG, AnimalSize.MEDIUM, AnimalSex.MALE, LocalDate.of(2020, 5, 1))), eq(1L));
+        }
+
+        @Test
+        void createIgnoresAnAssociationIdInTheBody() throws Exception {
+            when(animalService.create(any(), eq(1L))).thenReturn(buddy);
+            String withOtherAssociation = ANIMAL_JSON.replace("}", ", \"associationId\": 99}");
+
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(withOtherAssociation))
+                    .andExpect(status().isCreated());
+
+            verify(animalService).create(any(), eq(1L));
+        }
+
+        @Test
+        void anotherAssociationsAnimalReturns403() throws Exception {
+            when(animalService.delete(5L, 1L)).thenThrow(new NotOwnerException("Animal 5 belongs to another association", 1L));
+
+            mockMvc.perform(delete("/api/animals/5").with(asAssociation()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.status").value(403))
+                    .andExpect(jsonPath("$.message").value("Forbidden"));
         }
 
         @Test
         void updateReturns200WithTheUpdatedAnimal() throws Exception {
-            when(animalService.update(eq(1L), any())).thenReturn(Optional.of(buddy));
+            when(animalService.update(eq(1L), any(), eq(1L))).thenReturn(Optional.of(buddy));
 
             mockMvc.perform(put("/api/animals/1").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.name").value("Buddy"));
 
             verify(animalService).update(1L, new UpdateAnimalRequest("Buddy", "Friendly", "/images/buddy.jpg",
-                    AnimalSpecies.DOG, AnimalSize.MEDIUM, AnimalSex.MALE, LocalDate.of(2020, 5, 1)));
+                    AnimalSpecies.DOG, AnimalSize.MEDIUM, AnimalSex.MALE, LocalDate.of(2020, 5, 1)), 1L);
         }
 
         @Test
         void statusChangeReturns200WithTheNewStatus() throws Exception {
             buddy.setAdoptionStatus(AdoptionStatus.ADOPTED);
-            when(animalService.updateAdoptionStatus(eq(1L), any())).thenReturn(Optional.of(buddy));
+            when(animalService.updateAdoptionStatus(eq(1L), any(), eq(1L))).thenReturn(Optional.of(buddy));
 
             mockMvc.perform(patch("/api/animals/1/status").with(asAssociation()).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"adoptionStatus\": \"ADOPTED\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.adoptionStatus").value("ADOPTED"));
 
-            verify(animalService).updateAdoptionStatus(1L, new UpdateAdoptionStatusRequest(AdoptionStatus.ADOPTED));
+            verify(animalService).updateAdoptionStatus(1L, new UpdateAdoptionStatusRequest(AdoptionStatus.ADOPTED), 1L);
         }
 
         @Test
         void deleteReturns204WithoutBody() throws Exception {
-            when(animalService.delete(1L)).thenReturn(true);
+            when(animalService.delete(1L, 1L)).thenReturn(true);
 
             mockMvc.perform(delete("/api/animals/1").with(asAssociation()))
                     .andExpect(status().isNoContent())
@@ -157,7 +179,7 @@ class AnimalControllerTest {
 
         @Test
         void deletingAnAnimalWithApplicationsReturns409() throws Exception {
-            when(animalService.delete(1L)).thenThrow(
+            when(animalService.delete(1L, 1L)).thenThrow(
                     new BusinessRuleException("Animal with id 1 has adoption applications and cannot be deleted."));
 
             mockMvc.perform(delete("/api/animals/1").with(asAssociation()))

@@ -134,8 +134,8 @@ public class OpenApiConfig {
 
         if (!isPublic && !path.startsWith("/api/auth/")) {
             responses.putIfAbsent("403", new ApiResponse().description(changesData
-                    ? "Missing or invalid CSRF token, or the account must change its initial password first"
-                    : "The account must change its initial password first"));
+                    ? "Missing or invalid CSRF token, the resource belongs to another association, or the account must change its initial password first"
+                    : "The resource belongs to another association, or the account must change its initial password first"));
         } else if (changesData) {
             responses.putIfAbsent("403", new ApiResponse().description("Missing or invalid CSRF token"));
         }

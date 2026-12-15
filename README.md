@@ -16,22 +16,39 @@ A web platform that connects animal rescue associations with people looking to a
 - Open `http://localhost:8080/api/animals`
 
 ## API endpoints
-Browsing animals and submitting an application are public. Every other endpoint needs an association to be logged in (see [Authentication](#authentication)); without a session it answers `401`. Every `POST`, `PUT`, `PATCH` and `DELETE` also needs the CSRF token, or it answers `403`.
+Browsing animals and submitting an application are public. Every other endpoint needs an association to be logged in (see [Authentication](#authentication)); without a session it answers `401`. An association can only change its own animals and see or review applications for them; anything of another association answers `403` (see [Authorization](#authorization)). Every `POST`, `PUT`, `PATCH` and `DELETE` also needs the CSRF token, or it answers `403`.
 
 - `GET /api/animals?page=0&size=20`: returns one page of animals, ordered by id. `page` starts at 0 (default 0); `size` is 1 to 100 (default 20). The response is `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}` (400 if `page` or `size` is out of range)
 - `GET /api/animals/{id}`: returns a single animal by its id (200 if it exists, 404 if it doesn't)
-- `POST /api/animals`: creates an animal for an association (201 if created, 400 if the data is invalid, 404 if the association is not found)
+- `POST /api/animals`: creates an animal for the logged-in association; an `associationId` in the body is ignored (201 if created, 400 if the data is invalid)
 - `PUT /api/animals/{id}`: replaces an animal's data; optional fields that are omitted are cleared (200 if updated, 400 if the data is invalid, 404 if the animal is not found)
 - `PATCH /api/animals/{id}/status`: changes an animal's adoption status; setting it to `ADOPTED` also rejects its pending applications (200 if updated, 400 if the status is missing or invalid, 404 if the animal is not found)
 - `DELETE /api/animals/{id}`: deletes an animal (204 if deleted, 404 if the animal is not found, 409 if the animal has adoption applications; mark it as adopted instead)
 - `POST /api/animals/{animalId}/applications`: submits an adoption application for an animal (201 if submitted, 400 if the data is invalid, 404 if the animal is not found, 409 if the animal is not available for adoption, or if the same email already has a pending application for it)
+- `GET /api/animals/{animalId}/applications?status=PENDING`: the animal's applications, newest first, with the applicants' contact details; `status` is optional (200, 404 if the animal is not found)
 - `PATCH /api/applications/{id}/approve`: approves a pending application; the animal is marked as adopted and its other pending applications are rejected; `reviewedAt` records when (200 if approved, 404 if the application is not found, 409 if it is not pending)
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
+- `GET /api/me/animals?page=0&size=20`: the logged-in association's animals, as a page like `GET /api/animals`
+- `GET /api/me/applications?status=PENDING&page=0&size=20`: applications for all of the logged-in association's animals, newest first; `status` is optional
 - `GET /api/auth/csrf`: sets the `__Host-XSRF-TOKEN` cookie (204)
 - `POST /api/auth/login`: logs an association in with `{"email", "password"}` and returns `{"id", "name", "email", "mustChangePassword"}` (200; 401 `Invalid email or password.`, whether or not the email exists)
 - `GET /api/auth/me`: the logged-in association (200, 401 if not logged in)
 - `POST /api/auth/password`: changes the password with `{"currentPassword", "newPassword"}` (204; 400 if the current password is wrong or the new one breaks a rule)
 - `POST /api/auth/logout`: ends the session (204)
+
+## Authorization
+| | Anonymous | Logged in, initial password | Logged in, own data | Logged in, another association's data |
+|---|---|---|---|---|
+| List and view animals | ✅ | ✅ | ✅ | ✅ |
+| Submit an application | ✅ | ✅ | ✅ | ✅ |
+| Create an animal | 401 | 403 | ✅ (always for its own association) | — |
+| Edit, change status, delete an animal | 401 | 403 | ✅ | 403 |
+| List an animal's applications (with applicants' contact details) | 401 | 403 | ✅ | 403 |
+| Approve or reject an application | 401 | 403 | ✅ | 403 |
+| `/api/me/animals`, `/api/me/applications` | 401 | 403 | ✅ (only its own) | — |
+| `/api/auth/me`, `/api/auth/password`, `/api/auth/logout` | 401 (logout: 204) | ✅ | ✅ | — |
+
+The association always comes from the login, never from the request. Applicants' contact details are only ever returned to the association that owns the animal (and to the applicant, in the response to their own submission). Every refusal (`403`) is logged with the account id.
 
 ## Authentication
 - **Session:** `POST /api/auth/login` starts a server-side session, stored in PostgreSQL (Spring Session). The browser only gets the `__Host-SESSION` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). A session ends after 30 minutes without requests, 12 hours after login however active it is, or at logout. Logging in and changing the password give the session a new id.
@@ -89,13 +106,12 @@ All errors return the same JSON format, whatever the client's `Accept` header. S
 Associations log in with their email and a password. Accounts are created by the operator; there is no public sign-up and no demo login.
 
 - **Passwords:** 15 to 64 characters, any characters, no rules about digits or symbols, and never forced to change periodically. Rejected: passwords from a list of about 11,000 common breached passwords (derived from [SecLists](https://github.com/danielmiessler/SecLists), MIT), and passwords containing words tied to the platform (`adoption`, `adopt`, `rescue`, `shelter`, `animal`, `association`, `platform`, `password`) or to the account's own name and email. Passwords are checked exactly as typed and stored as BCrypt hashes (cost 12).
-- **Initial password / reset:** the operator runs `./gradlew resetPassword -Pemail=<association email>` with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. Send it through a different channel than the association's email.
+- **Initial password / reset:** the operator runs `./gradlew resetPassword -Pemail=<association email>` (in Windows PowerShell, quote it: `"-Pemail=<association email>"`, or the email is split at its first dot) with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. Send it through a different channel than the association's email.
 - **Changing the password:** needs the current password; the new one must follow the rules above and differ from the current one.
 - Emails are stored in lowercase, and login ignores case.
 
 ## Known limitations
 - **Applicant emails aren't verified.** Anyone can submit an application with someone else's email address. The rate limit (10 applications per hour per IP) and the rule of one pending application per email and animal limit the abuse; a confirmation link can be added once the platform sends emails.
-- **Associations aren't limited to their own data yet.** Any logged-in association can change any animal and review any application. Ownership checks arrive in the next step of milestone 3.
 
 ## MVP Scope
 
@@ -126,8 +142,8 @@ Associations log in with their email and a password. Accounts are created by the
 
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
-2. Associations + adoption applications (business rules + unit tests) (done; listing an animal's applications returns with association login in milestone 3)
-3. Association login (Spring Security) + protected endpoints (in progress: login, sessions and CSRF done)
+2. Associations + adoption applications (business rules + unit tests) (done)
+3. Association login (Spring Security) + protected endpoints (in progress: login, sessions, CSRF and ownership done; next: two-factor login and session management)
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
 

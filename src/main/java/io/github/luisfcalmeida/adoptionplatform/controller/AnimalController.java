@@ -13,7 +13,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import io.github.luisfcalmeida.adoptionplatform.security.AssociationAccount;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -50,47 +52,49 @@ public class AnimalController {
                 .orElseThrow(() -> animalNotFound(id));
     }
 
-    @Operation(summary = "Create an animal")
+    @Operation(summary = "Create an animal for the logged-in association")
     @ApiResponse(responseCode = "201", description = "Animal created")
     @ApiResponse(responseCode = "400", description = "Invalid data; `errors` lists each field")
-    @ApiResponse(responseCode = "404", description = "Association not found")
     @PostMapping
-    public ResponseEntity<AnimalResponse> createAnimal(@Valid @RequestBody CreateAnimalRequest request) {
-        AnimalResponse createdAnimal = AnimalResponse.from(animalService.create(request));
+    public ResponseEntity<AnimalResponse> createAnimal(@Valid @RequestBody CreateAnimalRequest request,
+                                                       @AuthenticationPrincipal AssociationAccount account) {
+        AnimalResponse createdAnimal = AnimalResponse.from(animalService.create(request, account.getId()));
         return ResponseEntity.status(HttpStatus.CREATED).body(createdAnimal);
     }
 
-    @Operation(summary = "Replace an animal's data (omitted optional fields are cleared)")
+    @Operation(summary = "Replace one of your animals' data (omitted optional fields are cleared)")
     @ApiResponse(responseCode = "200", description = "Animal updated")
     @ApiResponse(responseCode = "400", description = "Invalid data; `errors` lists each field")
     @ApiResponse(responseCode = "404", description = "Animal not found")
     @ApiResponse(responseCode = "409", description = "Changed by another request at the same moment; retrying is safe")
     @PutMapping("/{id}")
-    public AnimalResponse updateAnimal(@PathVariable Long id, @Valid @RequestBody UpdateAnimalRequest request) {
-        return animalService.update(id, request)
+    public AnimalResponse updateAnimal(@PathVariable Long id, @Valid @RequestBody UpdateAnimalRequest request,
+                                       @AuthenticationPrincipal AssociationAccount account) {
+        return animalService.update(id, request, account.getId())
                 .map(AnimalResponse::from)
                 .orElseThrow(() -> animalNotFound(id));
     }
 
-    @Operation(summary = "Change an animal's adoption status; ADOPTED also rejects its pending applications")
+    @Operation(summary = "Change one of your animals' adoption status; ADOPTED also rejects its pending applications")
     @ApiResponse(responseCode = "200", description = "Status changed")
     @ApiResponse(responseCode = "400", description = "Status missing or invalid")
     @ApiResponse(responseCode = "404", description = "Animal not found")
     @ApiResponse(responseCode = "409", description = "Changed by another request at the same moment; retrying is safe")
     @PatchMapping("/{id}/status")
-    public AnimalResponse updateAdoptionStatus(@PathVariable Long id, @Valid @RequestBody UpdateAdoptionStatusRequest request) {
-        return animalService.updateAdoptionStatus(id, request)
+    public AnimalResponse updateAdoptionStatus(@PathVariable Long id, @Valid @RequestBody UpdateAdoptionStatusRequest request,
+                                               @AuthenticationPrincipal AssociationAccount account) {
+        return animalService.updateAdoptionStatus(id, request, account.getId())
                 .map(AnimalResponse::from)
                 .orElseThrow(() -> animalNotFound(id));
     }
 
-    @Operation(summary = "Delete an animal")
+    @Operation(summary = "Delete one of your animals")
     @ApiResponse(responseCode = "204", description = "Animal deleted")
     @ApiResponse(responseCode = "404", description = "Animal not found")
     @ApiResponse(responseCode = "409", description = "The animal has adoption applications; mark it as adopted instead")
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteAnimal(@PathVariable Long id) {
-        if (!animalService.delete(id)) {
+    public ResponseEntity<Void> deleteAnimal(@PathVariable Long id, @AuthenticationPrincipal AssociationAccount account) {
+        if (!animalService.delete(id, account.getId())) {
             throw animalNotFound(id);
         }
         return ResponseEntity.noContent().build();

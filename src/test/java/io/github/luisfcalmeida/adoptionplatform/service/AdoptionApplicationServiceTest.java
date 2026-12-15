@@ -3,9 +3,13 @@ package io.github.luisfcalmeida.adoptionplatform.service;
 import io.github.luisfcalmeida.adoptionplatform.dto.CreateApplicationRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
+import io.github.luisfcalmeida.adoptionplatform.entity.Association;
 import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
+import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSex;
+import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSpecies;
 import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
+import io.github.luisfcalmeida.adoptionplatform.exception.NotOwnerException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRepository;
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
@@ -18,6 +22,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +42,8 @@ class AdoptionApplicationServiceTest {
 
     private static final Long ANIMAL_ID = 1L;
     private static final Long APPLICATION_ID = 10L;
+    private static final Long OWNER_ID = 7L;
+    private static final Long OTHER_ASSOCIATION_ID = 8L;
 
     @Mock
     private AdoptionApplicationRepository adoptionApplicationRepository;
@@ -51,8 +61,10 @@ class AdoptionApplicationServiceTest {
 
     @BeforeEach
     void setUp() {
-        animal = new Animal();
-        animal.setName("Buddy");
+        Association owner = new Association();
+        ReflectionTestUtils.setField(owner, "id", OWNER_ID);
+        animal = new Animal("Buddy", null, null, AnimalSpecies.DOG, null, AnimalSex.MALE, null, owner);
+        ReflectionTestUtils.setField(animal, "id", ANIMAL_ID);
     }
 
     private AdoptionApplication applicationWithStatus(ApplicationStatus status) {
@@ -154,7 +166,7 @@ class AdoptionApplicationServiceTest {
             when(adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal))
                     .thenReturn(List.of(pending, rejected));
 
-            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null);
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null, OWNER_ID);
 
             assertThat(result).containsExactly(pending, rejected);
         }
@@ -166,7 +178,7 @@ class AdoptionApplicationServiceTest {
             when(adoptionApplicationRepository.findByAnimalAndStatusOrderByCreatedAtDesc(animal, ApplicationStatus.PENDING))
                     .thenReturn(List.of(pending));
 
-            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, ApplicationStatus.PENDING);
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, ApplicationStatus.PENDING, OWNER_ID);
 
             assertThat(result).containsExactly(pending);
             verify(adoptionApplicationRepository, never()).findByAnimalOrderByCreatedAtDesc(any());
@@ -177,18 +189,53 @@ class AdoptionApplicationServiceTest {
             when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
             when(adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal)).thenReturn(List.of());
 
-            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null);
+            List<AdoptionApplication> result = service.findByAnimal(ANIMAL_ID, null, OWNER_ID);
 
             assertThat(result).isEmpty();
+        }
+
+        @Test
+        void refusesAnotherAssociationsAnimal() {
+            when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.of(animal));
+
+            assertThatThrownBy(() -> service.findByAnimal(ANIMAL_ID, null, OTHER_ASSOCIATION_ID))
+                    .isInstanceOf(NotOwnerException.class)
+                    .hasMessage("Animal 1 belongs to another association");
+
+            verify(adoptionApplicationRepository, never()).findByAnimalOrderByCreatedAtDesc(any());
         }
 
         @Test
         void throwsResourceNotFoundExceptionWhenAnimalDoesNotExist() {
             when(animalRepository.findById(ANIMAL_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.findByAnimal(ANIMAL_ID, null))
+            assertThatThrownBy(() -> service.findByAnimal(ANIMAL_ID, null, OWNER_ID))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessage("Animal not found with id 1");
+        }
+    }
+
+    @Nested
+    class FindPageOfAssociation {
+
+        private final PageRequest newestFirst =
+                PageRequest.of(1, 5, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+
+        @Test
+        void allStatusesNewestFirst() {
+            Page<AdoptionApplication> page = Page.empty();
+            when(adoptionApplicationRepository.findByAnimalAssociationId(OWNER_ID, newestFirst)).thenReturn(page);
+
+            assertThat(service.findPageOfAssociation(OWNER_ID, null, 1, 5)).isSameAs(page);
+        }
+
+        @Test
+        void onlyTheGivenStatus() {
+            Page<AdoptionApplication> page = Page.empty();
+            when(adoptionApplicationRepository.findByAnimalAssociationIdAndStatus(OWNER_ID, ApplicationStatus.PENDING, newestFirst))
+                    .thenReturn(page);
+
+            assertThat(service.findPageOfAssociation(OWNER_ID, ApplicationStatus.PENDING, 1, 5)).isSameAs(page);
         }
     }
 
@@ -223,7 +270,7 @@ class AdoptionApplicationServiceTest {
             when(adoptionApplicationRepository.findByAnimalAndStatus(animal, ApplicationStatus.PENDING))
                     .thenReturn(List.of(otherPending));
 
-            AdoptionApplication result = service.approve(APPLICATION_ID);
+            AdoptionApplication result = service.approve(APPLICATION_ID, OWNER_ID);
 
             assertThat(result.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
             assertThat(result.getReviewedAt()).isNotNull();
@@ -241,7 +288,7 @@ class AdoptionApplicationServiceTest {
             AdoptionApplication application = applicationWithStatus(ApplicationStatus.REJECTED);
             when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
 
-            assertThatThrownBy(() -> service.approve(APPLICATION_ID))
+            assertThatThrownBy(() -> service.approve(APPLICATION_ID, OWNER_ID))
                     .isInstanceOf(BusinessRuleException.class)
                     .hasMessage("Application with id 10 is not pending.");
 
@@ -253,10 +300,23 @@ class AdoptionApplicationServiceTest {
         }
 
         @Test
+        void refusesAnotherAssociationsApplicationBeforeRevealingItsStatus() {
+            AdoptionApplication application = applicationWithStatus(ApplicationStatus.REJECTED);
+            when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+
+            assertThatThrownBy(() -> service.approve(APPLICATION_ID, OTHER_ASSOCIATION_ID))
+                    .isInstanceOf(NotOwnerException.class);
+
+            assertThat(animal.getAdoptionStatus()).isEqualTo(AdoptionStatus.AVAILABLE);
+            verify(adoptionApplicationRepository, never()).save(any());
+            verify(animalRepository, never()).save(any());
+        }
+
+        @Test
         void throwsResourceNotFoundExceptionWhenApplicationDoesNotExist() {
             when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.approve(APPLICATION_ID))
+            assertThatThrownBy(() -> service.approve(APPLICATION_ID, OWNER_ID))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessage("Application not found with id 10");
 
@@ -273,7 +333,7 @@ class AdoptionApplicationServiceTest {
             when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
             returnSavedEntity();
 
-            AdoptionApplication result = service.reject(APPLICATION_ID);
+            AdoptionApplication result = service.reject(APPLICATION_ID, OWNER_ID);
 
             assertThat(result.getStatus()).isEqualTo(ApplicationStatus.REJECTED);
             assertThat(result.getReviewedAt()).isNotNull();
@@ -288,7 +348,7 @@ class AdoptionApplicationServiceTest {
             AdoptionApplication application = applicationWithStatus(ApplicationStatus.APPROVED);
             when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
 
-            assertThatThrownBy(() -> service.reject(APPLICATION_ID))
+            assertThatThrownBy(() -> service.reject(APPLICATION_ID, OWNER_ID))
                     .isInstanceOf(BusinessRuleException.class)
                     .hasMessage("Application with id 10 is not pending.");
 
@@ -297,10 +357,22 @@ class AdoptionApplicationServiceTest {
         }
 
         @Test
+        void refusesAnotherAssociationsApplication() {
+            AdoptionApplication application = applicationWithStatus(ApplicationStatus.PENDING);
+            when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+
+            assertThatThrownBy(() -> service.reject(APPLICATION_ID, OTHER_ASSOCIATION_ID))
+                    .isInstanceOf(NotOwnerException.class);
+
+            assertThat(application.getStatus()).isEqualTo(ApplicationStatus.PENDING);
+            verify(adoptionApplicationRepository, never()).save(any());
+        }
+
+        @Test
         void throwsResourceNotFoundExceptionWhenApplicationDoesNotExist() {
             when(adoptionApplicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.reject(APPLICATION_ID))
+            assertThatThrownBy(() -> service.reject(APPLICATION_ID, OWNER_ID))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessage("Application not found with id 10");
         }

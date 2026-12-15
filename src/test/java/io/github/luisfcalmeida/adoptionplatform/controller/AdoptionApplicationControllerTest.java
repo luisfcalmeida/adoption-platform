@@ -5,6 +5,7 @@ import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
 import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
+import io.github.luisfcalmeida.adoptionplatform.exception.NotOwnerException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.service.AdoptionApplicationService;
 import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
@@ -19,6 +20,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +29,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -117,7 +121,7 @@ class AdoptionApplicationControllerTest {
         @Test
         void approveReturns200WithTheReviewedApplication() throws Exception {
             application.review(ApplicationStatus.APPROVED);
-            when(adoptionApplicationService.approve(10L)).thenReturn(application);
+            when(adoptionApplicationService.approve(10L, 1L)).thenReturn(application);
 
             mockMvc.perform(patch("/api/applications/10/approve").with(asAssociation()))
                     .andExpect(status().isOk())
@@ -128,7 +132,7 @@ class AdoptionApplicationControllerTest {
         @Test
         void rejectReturns200WithTheReviewedApplication() throws Exception {
             application.review(ApplicationStatus.REJECTED);
-            when(adoptionApplicationService.reject(10L)).thenReturn(application);
+            when(adoptionApplicationService.reject(10L, 1L)).thenReturn(application);
 
             mockMvc.perform(patch("/api/applications/10/reject").with(asAssociation()))
                     .andExpect(status().isOk())
@@ -137,7 +141,7 @@ class AdoptionApplicationControllerTest {
 
         @Test
         void unknownApplicationReturns404() throws Exception {
-            when(adoptionApplicationService.approve(99L))
+            when(adoptionApplicationService.approve(99L, 1L))
                     .thenThrow(new ResourceNotFoundException("Application not found with id 99"));
 
             mockMvc.perform(patch("/api/applications/99/approve").with(asAssociation()))
@@ -147,12 +151,59 @@ class AdoptionApplicationControllerTest {
 
         @Test
         void applicationThatIsNotPendingReturns409() throws Exception {
-            when(adoptionApplicationService.reject(10L))
+            when(adoptionApplicationService.reject(10L, 1L))
                     .thenThrow(new BusinessRuleException("Application with id 10 is not pending."));
 
             mockMvc.perform(patch("/api/applications/10/reject").with(asAssociation()))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.message").value("Application with id 10 is not pending."));
+        }
+
+        @Test
+        void anotherAssociationsApplicationReturns403() throws Exception {
+            when(adoptionApplicationService.approve(10L, 1L))
+                    .thenThrow(new NotOwnerException("Application 10 is for another association's animal", 1L));
+
+            mockMvc.perform(patch("/api/applications/10/approve").with(asAssociation()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("Forbidden"));
+        }
+    }
+
+    @Nested
+    class ListForAnimal {
+
+        @Test
+        void ownerGetsTheApplicationsWithContactDetails() throws Exception {
+            when(adoptionApplicationService.findByAnimal(1L, ApplicationStatus.PENDING, 1L)).thenReturn(List.of(application));
+
+            mockMvc.perform(get("/api/animals/1/applications").param("status", "PENDING").with(asAssociation()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].id").value(10))
+                    .andExpect(jsonPath("$[0].applicantEmail").value("ana@example.com"))
+                    .andExpect(jsonPath("$[0].applicantPhone").value("+351 912 345 678"));
+        }
+
+        @Test
+        void anotherAssociationGets403() throws Exception {
+            when(adoptionApplicationService.findByAnimal(1L, null, 1L))
+                    .thenThrow(new NotOwnerException("Animal 1 belongs to another association", 1L));
+
+            mockMvc.perform(get("/api/animals/1/applications").with(asAssociation()))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        void anonymousGets401AndTheServiceIsNeverCalled() throws Exception {
+            mockMvc.perform(get("/api/animals/1/applications")).andExpect(status().isUnauthorized());
+
+            verify(adoptionApplicationService, never()).findByAnimal(any(), any(), any());
+        }
+
+        @Test
+        void invalidStatusReturns400() throws Exception {
+            mockMvc.perform(get("/api/animals/1/applications").param("status", "MAYBE").with(asAssociation()))
+                    .andExpect(status().isBadRequest());
         }
     }
 }

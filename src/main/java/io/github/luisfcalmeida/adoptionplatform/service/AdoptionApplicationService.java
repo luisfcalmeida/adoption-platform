@@ -11,6 +11,9 @@ import io.github.luisfcalmeida.adoptionplatform.repository.AdoptionApplicationRe
 import io.github.luisfcalmeida.adoptionplatform.repository.AnimalRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,9 +69,11 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.save(adoptionApplication);
     }
 
-    public List<AdoptionApplication> findByAnimal(Long animalId, ApplicationStatus status) {
+    /** An animal's applications, newest first; only for the association that owns the animal. */
+    public List<AdoptionApplication> findByAnimal(Long animalId, ApplicationStatus status, Long associationId) {
         Animal animal = animalRepository.findById(animalId)
                 .orElseThrow(() -> new ResourceNotFoundException("Animal not found with id " + animalId));
+        Ownership.requireOwner(animal, associationId);
 
         if (status == null) {
             return adoptionApplicationRepository.findByAnimalOrderByCreatedAtDesc(animal);
@@ -77,11 +82,21 @@ public class AdoptionApplicationService {
         return adoptionApplicationRepository.findByAnimalAndStatusOrderByCreatedAtDesc(animal, status);
     }
 
+    /** Applications for all of the logged-in association's animals, newest first, optionally of one status. */
+    public Page<AdoptionApplication> findPageOfAssociation(Long associationId, ApplicationStatus status, int page, int size) {
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        if (status == null) {
+            return adoptionApplicationRepository.findByAnimalAssociationId(associationId, pageRequest);
+        }
+        return adoptionApplicationRepository.findByAnimalAssociationIdAndStatus(associationId, status, pageRequest);
+    }
+
     public boolean hasApplications(Long animalId) {
         return adoptionApplicationRepository.existsByAnimalId(animalId);
     }
 
-    private AdoptionApplication findPendingApplication(Long applicationId) {
+    /** Ownership is checked before the status, so another association learns nothing about the application. */
+    private AdoptionApplication findPendingApplication(Long applicationId, Long associationId) {
         Optional<AdoptionApplication> optionalApplication = adoptionApplicationRepository.findById(applicationId);
 
         if (optionalApplication.isEmpty()) {
@@ -89,6 +104,7 @@ public class AdoptionApplicationService {
         }
 
         AdoptionApplication application = optionalApplication.get();
+        Ownership.requireOwner(application, associationId);
 
         if (application.getStatus() != ApplicationStatus.PENDING) {
             throw new BusinessRuleException("Application with id " + applicationId + " is not pending.");
@@ -98,8 +114,8 @@ public class AdoptionApplicationService {
     }
 
     @Transactional
-    public AdoptionApplication approve(Long applicationId) {
-        AdoptionApplication application = findPendingApplication(applicationId);
+    public AdoptionApplication approve(Long applicationId, Long associationId) {
+        AdoptionApplication application = findPendingApplication(applicationId, associationId);
 
         application.review(ApplicationStatus.APPROVED);
         adoptionApplicationRepository.save(application);
@@ -110,8 +126,8 @@ public class AdoptionApplicationService {
     }
 
     @Transactional
-    public AdoptionApplication reject(Long applicationId) {
-        AdoptionApplication application = findPendingApplication(applicationId);
+    public AdoptionApplication reject(Long applicationId, Long associationId) {
+        AdoptionApplication application = findPendingApplication(applicationId, associationId);
 
         application.review(ApplicationStatus.REJECTED);
 
