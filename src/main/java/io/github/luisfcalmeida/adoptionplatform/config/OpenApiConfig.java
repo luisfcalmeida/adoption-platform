@@ -56,13 +56,20 @@ public class OpenApiConfig {
 
                         Every error uses the same JSON format (`ErrorResponse`). Each client IP can make up to 120 \
                         API requests per minute, submit up to 10 applications per hour and try to log in 10 times \
-                        per 15 minutes; each account also accepts 10 password attempts per 15 minutes. Over a \
+                        per 15 minutes; each account also accepts 10 password attempts and 5 TOTP codes per 15 \
+                        minutes. Over a \
                         limit the API answers 429 with a `Retry-After` header.
 
                         **Authentication.** Browsing animals and applying to adopt need no account. Associations \
                         log in with `POST /api/auth/login`, which starts a session held in the `__Host-SESSION` \
                         cookie (HttpOnly, Secure). Sessions end after 30 minutes without requests, 12 hours after \
                         login, or at logout.
+
+                        **Two steps.** The password alone gives no access: the login answer's `nextStep` says what \
+                        comes next. `CHANGE_PASSWORD`: change the operator's initial password. `SET_UP_TOTP`: add \
+                        the account to an authenticator app (`POST /api/auth/totp/setup`, then \
+                        `/api/auth/totp/setup/confirm` with a first code). `ENTER_TOTP_CODE`: send the app's \
+                        6-digit code to `POST /api/auth/totp`. Each code works once.
 
                         **CSRF.** Every POST, PUT, PATCH and DELETE, including login and applications, needs the \
                         CSRF token: call `GET /api/auth/csrf`, then send the value of the `__Host-XSRF-TOKEN` \
@@ -134,8 +141,8 @@ public class OpenApiConfig {
 
         if (!isPublic && !path.startsWith("/api/auth/")) {
             responses.putIfAbsent("403", new ApiResponse().description(changesData
-                    ? "Missing or invalid CSRF token, the resource belongs to another association, or the account must change its initial password first"
-                    : "The resource belongs to another association, or the account must change its initial password first"));
+                    ? "Missing or invalid CSRF token, the resource belongs to another association, or the login isn't complete (see `nextStep`)"
+                    : "The resource belongs to another association, or the login isn't complete (see `nextStep`)"));
         } else if (changesData) {
             responses.putIfAbsent("403", new ApiResponse().description("Missing or invalid CSRF token"));
         }

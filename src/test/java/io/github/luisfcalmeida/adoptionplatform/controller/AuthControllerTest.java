@@ -22,6 +22,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -35,6 +37,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -118,6 +122,7 @@ class AuthControllerTest {
                     .andExpect(jsonPath("$.id").value(1))
                     .andExpect(jsonPath("$.email").value(EMAIL))
                     .andExpect(jsonPath("$.mustChangePassword").value(false))
+                    .andExpect(jsonPath("$.nextStep").value("SET_UP_TOTP"))
                     .andReturn();
 
             MockHttpServletRequest request = result.getRequest();
@@ -129,8 +134,19 @@ class AuthControllerTest {
             assertThat(account.getId()).isEqualTo(1L);
             assertThat(account.getPassword()).as("hash erased before it's stored in the session").isNull();
             assertThat(context.getAuthentication().getAuthorities()).extracting("authority")
-                    .contains(AssociationAccount.ROLE_ASSOCIATION)
-                    .doesNotContain(AssociationAccount.PASSWORD_CHANGE_REQUIRED);
+                    .contains(AssociationAccount.ROLE_ASSOCIATION, AssociationAccount.FACTOR_PASSWORD)
+                    .doesNotContain(AssociationAccount.PASSWORD_CHANGE_REQUIRED, AssociationAccount.FACTOR_TOTP);
+        }
+
+        @Test
+        void withTotpSetUpTheNextStepIsTheCode() throws Exception {
+            association.startTotpEnrolment("encrypted");
+            association.confirmTotp();
+
+            mockMvc.perform(login(EMAIL, PASSWORD))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totpSetUp").value(true))
+                    .andExpect(jsonPath("$.nextStep").value("ENTER_TOTP_CODE"));
         }
 
         @Test
@@ -186,7 +202,8 @@ class AuthControllerTest {
 
             mockMvc.perform(login(EMAIL, PASSWORD))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.mustChangePassword").value(true));
+                    .andExpect(jsonPath("$.mustChangePassword").value(true))
+                    .andExpect(jsonPath("$.nextStep").value("CHANGE_PASSWORD"));
         }
 
         @Test
@@ -256,11 +273,24 @@ class AuthControllerTest {
             mockMvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk());
         }
 
+        @Test
+        void saysWhatIsStillNeeded() throws Exception {
+            association.startTotpEnrolment("encrypted");
+            association.confirmTotp();
+
+            mockMvc.perform(get("/api/auth/me").with(TestSecurity.asAssociationWithPasswordOnly()))
+                    .andExpect(jsonPath("$.nextStep").value("ENTER_TOTP_CODE"));
+            mockMvc.perform(get("/api/auth/me").with(TestSecurity.asAssociation()))
+                    .andExpect(jsonPath("$.nextStep").value("NONE"));
+        }
+
         private MockHttpSession loggedInSession(Instant loggedInAt) {
             AssociationAccount account = TestSecurity.account(false);
             MockHttpSession session = new MockHttpSession();
+            List<GrantedAuthority> authorities = new ArrayList<>(account.getAuthorities());
+            authorities.add(FactorGrantedAuthority.fromAuthority(AssociationAccount.FACTOR_PASSWORD));
             session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(
-                    UsernamePasswordAuthenticationToken.authenticated(account, null, account.getAuthorities())));
+                    UsernamePasswordAuthenticationToken.authenticated(account, null, authorities)));
             session.setAttribute(AbsoluteSessionTimeoutFilter.LOGGED_IN_AT, loggedInAt);
             return session;
         }
@@ -291,6 +321,30 @@ class AuthControllerTest {
             assertThat(PasswordHashing.encoder().matches(NEW_PASSWORD, association.getPasswordHash())).isTrue();
             HttpSessionAssertions.assertAuthorities(result);
             assertThat(result.getRequest().getSession().getId()).isNotEqualTo(idBefore);
+        }
+
+        @Test
+        void afterTheInitialPasswordTheSessionStillNeedsTotp() throws Exception {
+            association.setInitialPassword(passwordHash, NOW.plus(Duration.ofHours(1)));
+
+            MvcResult result = mockMvc.perform(change(PASSWORD, NEW_PASSWORD).with(TestSecurity.asAssociationThatMustChangePassword()))
+                    .andExpect(status().isNoContent())
+                    .andReturn();
+
+            SecurityContext context = (SecurityContext) result.getRequest().getSession()
+                    .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+            assertThat(context.getAuthentication().getAuthorities()).extracting("authority")
+                    .contains(AssociationAccount.FACTOR_PASSWORD)
+                    .doesNotContain(AssociationAccount.FACTOR_TOTP);
+        }
+
+        /** A stolen password alone mustn't be enough to lock the owner out by changing it. */
+        @Test
+        void aChosenPasswordCanOnlyBeChangedAfterTheTotpCode() throws Exception {
+            mockMvc.perform(change(PASSWORD, NEW_PASSWORD).with(TestSecurity.asAssociationWithPasswordOnly()))
+                    .andExpect(status().isForbidden());
+
+            verify(associationRepository, never()).save(any());
         }
 
         @Test
