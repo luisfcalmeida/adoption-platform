@@ -1,6 +1,5 @@
 package io.github.luisfcalmeida.adoptionplatform.controller;
 
-import io.github.luisfcalmeida.adoptionplatform.config.ClientIpResolver;
 import io.github.luisfcalmeida.adoptionplatform.dto.CreateApplicationRequest;
 import io.github.luisfcalmeida.adoptionplatform.entity.AdoptionApplication;
 import io.github.luisfcalmeida.adoptionplatform.entity.Animal;
@@ -8,6 +7,7 @@ import io.github.luisfcalmeida.adoptionplatform.enums.ApplicationStatus;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.service.AdoptionApplicationService;
+import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,6 +19,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -33,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link AdoptionApplicationController} through the real Spring MVC stack, with the service mocked.
  */
 @WebMvcTest(AdoptionApplicationController.class)
-@Import(ClientIpResolver.class) // a plain @Component that the filters need; @WebMvcTest only loads web beans
+@TestSecurity.WithAppSecurity
 class AdoptionApplicationControllerTest {
 
     private static final String APPLICATION_JSON = """
@@ -65,7 +67,7 @@ class AdoptionApplicationControllerTest {
         void returns201WithThePendingApplication() throws Exception {
             when(adoptionApplicationService.submit(any(), eq(1L))).thenReturn(application);
 
-            mockMvc.perform(post("/api/animals/1/applications").contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
+            mockMvc.perform(post("/api/animals/1/applications").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.id").value(10))
                     .andExpect(jsonPath("$.status").value("PENDING"))
@@ -79,7 +81,7 @@ class AdoptionApplicationControllerTest {
 
         @Test
         void invalidEmailReturns400AndNeverReachesTheService() throws Exception {
-            mockMvc.perform(post("/api/animals/1/applications").contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(post("/api/animals/1/applications").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"applicantName\": \"Ana\", \"applicantEmail\": \"not-an-email\"}"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("Validation failed"))
@@ -93,7 +95,7 @@ class AdoptionApplicationControllerTest {
             when(adoptionApplicationService.submit(any(), eq(99L)))
                     .thenThrow(new ResourceNotFoundException("Animal not found with id 99"));
 
-            mockMvc.perform(post("/api/animals/99/applications").contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
+            mockMvc.perform(post("/api/animals/99/applications").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
         }
@@ -103,7 +105,7 @@ class AdoptionApplicationControllerTest {
             when(adoptionApplicationService.submit(any(), eq(3L)))
                     .thenThrow(new BusinessRuleException("Animal with id 3 is not available for adoption."));
 
-            mockMvc.perform(post("/api/animals/3/applications").contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
+            mockMvc.perform(post("/api/animals/3/applications").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(APPLICATION_JSON))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.message").value("Animal with id 3 is not available for adoption."));
         }
@@ -117,7 +119,7 @@ class AdoptionApplicationControllerTest {
             application.review(ApplicationStatus.APPROVED);
             when(adoptionApplicationService.approve(10L)).thenReturn(application);
 
-            mockMvc.perform(patch("/api/applications/10/approve"))
+            mockMvc.perform(patch("/api/applications/10/approve").with(asAssociation()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("APPROVED"))
                     .andExpect(jsonPath("$.reviewedAt").isNotEmpty());
@@ -128,7 +130,7 @@ class AdoptionApplicationControllerTest {
             application.review(ApplicationStatus.REJECTED);
             when(adoptionApplicationService.reject(10L)).thenReturn(application);
 
-            mockMvc.perform(patch("/api/applications/10/reject"))
+            mockMvc.perform(patch("/api/applications/10/reject").with(asAssociation()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("REJECTED"));
         }
@@ -138,7 +140,7 @@ class AdoptionApplicationControllerTest {
             when(adoptionApplicationService.approve(99L))
                     .thenThrow(new ResourceNotFoundException("Application not found with id 99"));
 
-            mockMvc.perform(patch("/api/applications/99/approve"))
+            mockMvc.perform(patch("/api/applications/99/approve").with(asAssociation()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value("Application not found with id 99"));
         }
@@ -148,7 +150,7 @@ class AdoptionApplicationControllerTest {
             when(adoptionApplicationService.reject(10L))
                     .thenThrow(new BusinessRuleException("Application with id 10 is not pending."));
 
-            mockMvc.perform(patch("/api/applications/10/reject"))
+            mockMvc.perform(patch("/api/applications/10/reject").with(asAssociation()))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.message").value("Application with id 10 is not pending."));
         }

@@ -1,8 +1,8 @@
 package io.github.luisfcalmeida.adoptionplatform.exception;
 
-import io.github.luisfcalmeida.adoptionplatform.config.ClientIpResolver;
 import io.github.luisfcalmeida.adoptionplatform.controller.AnimalController;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import java.util.List;
 
+import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * no database is needed.
  */
 @WebMvcTest(AnimalController.class)
-@Import(ClientIpResolver.class) // a plain @Component that RequestLoggingFilter needs; @WebMvcTest only loads web beans
+@TestSecurity.WithAppSecurity
 @ExtendWith(OutputCaptureExtension.class)
 class ErrorResponseWebMvcTest {
 
@@ -78,7 +79,7 @@ class ErrorResponseWebMvcTest {
         void putReturns404WithErrorResponse() throws Exception {
             when(animalService.update(anyLong(), any())).thenReturn(Optional.empty());
 
-            mockMvc.perform(put("/api/animals/99").contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
+            mockMvc.perform(put("/api/animals/99").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
         }
@@ -87,7 +88,7 @@ class ErrorResponseWebMvcTest {
         void patchStatusReturns404WithErrorResponse() throws Exception {
             when(animalService.updateAdoptionStatus(anyLong(), any())).thenReturn(Optional.empty());
 
-            mockMvc.perform(patch("/api/animals/99/status")
+            mockMvc.perform(patch("/api/animals/99/status").with(asAssociation())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"adoptionStatus\": \"AVAILABLE\"}"))
                     .andExpect(status().isNotFound())
@@ -98,7 +99,7 @@ class ErrorResponseWebMvcTest {
         void deleteReturns404WithErrorResponse() throws Exception {
             when(animalService.delete(99L)).thenReturn(false);
 
-            mockMvc.perform(delete("/api/animals/99"))
+            mockMvc.perform(delete("/api/animals/99").with(asAssociation()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value("Animal not found with id 99"));
         }
@@ -109,7 +110,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void errorResponsesAlsoCarryTheSecurityHeaders() throws Exception {
-            mockMvc.perform(get("/api/does-not-exist"))
+            mockMvc.perform(get("/api/does-not-exist").with(asAssociation()))
                     .andExpect(status().isNotFound())
                     .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                     .andExpect(header().string("Cache-Control", "no-store"))
@@ -119,14 +120,14 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void rejectedOversizedBodyAlsoCarriesTheSecurityHeaders() throws Exception {
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("a".repeat(70 * 1024)))
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("a".repeat(70 * 1024)))
                     .andExpect(status().isContentTooLarge())
                     .andExpect(header().string("X-Content-Type-Options", "nosniff"));
         }
 
         @Test
         void unknownRouteReturns404WithErrorResponse() throws Exception {
-            mockMvc.perform(get("/api/does-not-exist"))
+            mockMvc.perform(get("/api/does-not-exist").with(asAssociation()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.status").value(404))
                     .andExpect(jsonPath("$.message").value("Resource not found"));
@@ -134,7 +135,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void unsupportedMethodReturns405WithAllowHeader() throws Exception {
-            mockMvc.perform(post("/api/animals/1").contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
+            mockMvc.perform(post("/api/animals/1").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(VALID_ANIMAL_JSON))
                     .andExpect(status().isMethodNotAllowed())
                     .andExpect(header().string("Allow", containsString("GET")))
                     .andExpect(jsonPath("$.status").value(405))
@@ -143,7 +144,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void nonJsonBodyReturns415() throws Exception {
-            mockMvc.perform(post("/api/animals").contentType(MediaType.TEXT_PLAIN).content("Buddy"))
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.TEXT_PLAIN).content("Buddy"))
                     .andExpect(status().isUnsupportedMediaType())
                     .andExpect(jsonPath("$.status").value(415))
                     .andExpect(jsonPath("$.message").value("Unsupported media type"))
@@ -152,7 +153,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void invalidPhotoUrlReturns400WithFieldMessage() throws Exception {
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("""
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("""
                             {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
                              "photoUrl": "javascript:alert(1)"}
                             """))
@@ -165,7 +166,7 @@ class ErrorResponseWebMvcTest {
         void validationMessagesAreInEnglishWhateverTheClientLanguage() throws Exception {
             String longDescription = "a".repeat(2001);
 
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON)
                             .header("Accept-Language", "pt-PT")
                             .content("{\"name\": \"Buddy\", \"species\": \"DOG\", \"sex\": \"MALE\", \"associationId\": 1, "
                                     + "\"description\": \"" + longDescription + "\"}"))
@@ -175,7 +176,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void validationFailureIsLoggedWithFieldNamesButNotTheRejectedValues(CapturedOutput output) throws Exception {
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("""
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("""
                             {"name": "Buddy", "species": "DOG", "sex": "MALE", "associationId": 1,
                              "photoUrl": "javascript:alert('secret-value')"}
                             """))
@@ -189,14 +190,14 @@ class ErrorResponseWebMvcTest {
         void bodyOverTheSizeLimitIsRejectedWith413() throws Exception {
             String hugeDescription = "a".repeat(70 * 1024);
 
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"name\": \"Buddy\", \"description\": \"" + hugeDescription + "\"}"))
                     .andExpect(status().isContentTooLarge());
         }
 
         @Test
         void malformedJsonReturns400() throws Exception {
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content("{"))
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content("{"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("Malformed JSON request"));
         }

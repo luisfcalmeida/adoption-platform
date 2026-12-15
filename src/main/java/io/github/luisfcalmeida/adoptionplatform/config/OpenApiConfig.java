@@ -6,6 +6,8 @@ import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
@@ -14,21 +16,35 @@ import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
+import java.util.Set;
 
 /**
  * Swagger / OpenAPI documentation.
  * <p>
  * Each endpoint documents its own status codes with {@code @ApiResponse}. The customizer below adds the errors
- * that can happen on any endpoint, and gives every error response the {@link ErrorResponse} schema.
+ * that can happen on any endpoint, the 401/403 of the security rules (see {@code SecurityConfig}), the logout
+ * endpoint (handled by Spring Security, not a controller), and gives every error response the {@link ErrorResponse} schema.
  */
 @Configuration
 public class OpenApiConfig {
 
     private static final String ERROR_SCHEMA = "ErrorResponse";
     private static final String ANY_MEDIA_TYPE = "*/*";
+    static final String SESSION_SCHEME = "session";
+    static final String CSRF_SCHEME = "csrf";
+    static final String LOGOUT_PATH = "/api/auth/logout";
+
+    /** Operations anyone may call; keep in step with SecurityConfig. Everything else under /api needs a login. */
+    private static final Set<String> PUBLIC_OPERATIONS = Set.of(
+            "GET /api/animals", "GET /api/animals/{id}", "POST /api/animals/{animalId}/applications",
+            "GET /api/auth/csrf", "POST /api/auth/login", "POST " + LOGOUT_PATH);
 
     @Bean
     public OpenAPI apiInfo() {
@@ -39,8 +55,26 @@ public class OpenApiConfig {
                         Connects animal rescue associations with people looking to adopt.
 
                         Every error uses the same JSON format (`ErrorResponse`). Each client IP can make up to 120 \
-                        API requests per minute and submit up to 10 applications per hour; over a limit the API \
-                        answers 429 with a `Retry-After` header."""));
+                        API requests per minute, submit up to 10 applications per hour and try to log in 10 times \
+                        per 15 minutes; each account also accepts 10 password attempts per 15 minutes. Over a \
+                        limit the API answers 429 with a `Retry-After` header.
+
+                        **Authentication.** Browsing animals and applying to adopt need no account. Associations \
+                        log in with `POST /api/auth/login`, which starts a session held in the `__Host-SESSION` \
+                        cookie (HttpOnly, Secure). Sessions end after 30 minutes without requests, 12 hours after \
+                        login, or at logout.
+
+                        **CSRF.** Every POST, PUT, PATCH and DELETE, including login and applications, needs the \
+                        CSRF token: call `GET /api/auth/csrf`, then send the value of the `__Host-XSRF-TOKEN` \
+                        cookie in the `X-XSRF-TOKEN` header. The token changes at login and logout, so fetch it \
+                        again after either."""))
+                .components(new Components()
+                        .addSecuritySchemes(SESSION_SCHEME, new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.COOKIE).name("__Host-SESSION")
+                                .description("Session cookie set by POST /api/auth/login"))
+                        .addSecuritySchemes(CSRF_SCHEME, new SecurityScheme()
+                                .type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER).name("X-XSRF-TOKEN")
+                                .description("Value of the __Host-XSRF-TOKEN cookie set by GET /api/auth/csrf")));
     }
 
     @Bean
@@ -53,11 +87,58 @@ public class OpenApiConfig {
                     .forEach(openApi.getComponents()::addSchemas);
 
             if (openApi.getPaths() == null) {
-                return;
+                openApi.setPaths(new Paths());
             }
+            openApi.getPaths().addPathItem(LOGOUT_PATH, new PathItem().post(logoutOperation()));
             openApi.getPaths().forEach((path, pathItem) ->
-                    pathItem.readOperations().forEach(operation -> addStandardErrors(path, operation)));
+                    pathItem.readOperationsMap().forEach((method, operation) -> {
+                        addSecurity(path, method, operation);
+                        addStandardErrors(path, operation);
+                    }));
         };
+    }
+
+    private static Operation logoutOperation() {
+        return new Operation()
+                .addTagsItem("Authentication")
+                .summary("Log out: ends the session and clears its cookie")
+                .operationId("logout")
+                .responses(new ApiResponses()
+                        .addApiResponse("204", new ApiResponse().description("Logged out (also when there was no session)")));
+    }
+
+    /** The 401/403 and security requirements that SecurityConfig's rules imply for an /api operation. */
+    static void addSecurity(String path, PathItem.HttpMethod method, Operation operation) {
+        if (!path.startsWith("/api/")) {
+            return;
+        }
+        ApiResponses responses = operation.getResponses();
+        if (responses == null) {
+            responses = new ApiResponses();
+            operation.setResponses(responses);
+        }
+        boolean changesData = method != PathItem.HttpMethod.GET && method != PathItem.HttpMethod.HEAD;
+        boolean isPublic = PUBLIC_OPERATIONS.contains(method + " " + path);
+
+        SecurityRequirement requirement = new SecurityRequirement();
+        if (!isPublic) {
+            requirement.addList(SESSION_SCHEME);
+            responses.putIfAbsent("401", new ApiResponse().description("Not logged in"));
+        }
+        if (changesData) {
+            requirement.addList(CSRF_SCHEME);
+        }
+        if (!requirement.isEmpty()) {
+            operation.setSecurity(List.of(requirement));
+        }
+
+        if (!isPublic && !path.startsWith("/api/auth/")) {
+            responses.putIfAbsent("403", new ApiResponse().description(changesData
+                    ? "Missing or invalid CSRF token, or the account must change its initial password first"
+                    : "The account must change its initial password first"));
+        } else if (changesData) {
+            responses.putIfAbsent("403", new ApiResponse().description("Missing or invalid CSRF token"));
+        }
     }
 
     static void addStandardErrors(String path, Operation operation) {
