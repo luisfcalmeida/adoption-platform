@@ -39,3 +39,30 @@ export interface AnimalFilter {
   animalSize?: Size
   adoptionStatus?: AdoptionStatus
 }
+
+/** What a logged-in association still has to do before it has full access. */
+export type NextStep = 'CHANGE_PASSWORD' | 'SET_UP_TOTP' | 'ENTER_TOTP_CODE' | 'NONE'
+
+export interface Account {
+  id: number
+  name: string
+  email: string
+  mustChangePassword: boolean
+  totpSetUp: boolean
+  nextStep: NextStep
+}
+
+export interface TotpSetup {
+  secret: string
+  otpauthUri: string
+}
+
+/** One place the association is logged in. `id` is a handle for ending it, not the session token. */
+export interface Session {
+  id: string
+  loggedInAt: string
+  lastActiveAt: string
+  clientIp: string | null
+  userAgent: string | null
+  current: boolean
+}

@@ -70,6 +70,6 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
 
     /** The React app's pages (see FrontendController). */
     static boolean isFrontendPage(String path) {
-        return path.equals("/") || path.equals("/index.html") || path.matches("/animals/[^/]+");
+        return FrontendController.isPage(path);
     }
 }

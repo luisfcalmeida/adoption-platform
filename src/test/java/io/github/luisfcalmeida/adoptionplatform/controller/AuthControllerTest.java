@@ -410,7 +410,9 @@ class AuthControllerTest {
             MockHttpSession session = new MockHttpSession();
 
             mockMvc.perform(post("/api/auth/logout").session(session).with(TestSecurity.asAssociation()))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isNoContent())
+                    // The browser forgets the site's cookies, storage and cache (ASVS V14.3.1).
+                    .andExpect(header().string("Clear-Site-Data", "\"cache\", \"cookies\", \"storage\""));
 
             assertThat(session.isInvalid()).isTrue();
         }

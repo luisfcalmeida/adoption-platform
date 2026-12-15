@@ -1,6 +1,7 @@
 package io.github.luisfcalmeida.adoptionplatform.security;
 
 import io.github.luisfcalmeida.adoptionplatform.config.ClientIpResolver;
+import io.github.luisfcalmeida.adoptionplatform.config.FrontendController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -48,6 +49,9 @@ import static org.springframework.security.authorization.AuthorizationManagers.a
  */
 @Configuration
 public class SecurityConfig {
+
+    /** Sent with the logout answer (ASVS V14.3.1). */
+    static final String CLEAR_SITE_DATA = "\"cache\", \"cookies\", \"storage\"";
 
     public static final String CSRF_COOKIE_NAME = "__Host-XSRF-TOKEN";
     public static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
@@ -109,8 +113,10 @@ public class SecurityConfig {
                                 hasAllAuthorities(AssociationAccount.PASSWORD_CHANGE_REQUIRED, AssociationAccount.FACTOR_PASSWORD),
                                 FULL_ACCESS))
                         .requestMatchers("/api/**").access(FULL_ACCESS)
-                        // The React app (FrontendController) and its build files.
-                        .requestMatchers(GET, "/", "/index.html", "/animals/*", "/assets/**", "/favicon.svg").permitAll()
+                        // The React app's pages (FrontendController) and its build files. The association pages are
+                        // open too: they only show the app, which asks the API (and its rules) for everything.
+                        .requestMatchers(GET, FrontendController.PAGES).permitAll()
+                        .requestMatchers(GET, "/index.html", "/assets/**", "/favicon.svg").permitAll()
                         .requestMatchers(GET, "/images/**", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll())
@@ -126,6 +132,8 @@ public class SecurityConfig {
                             if (authentication != null) {
                                 log.info("Logout account={} client={}", accountId(authentication), clientIpResolver.resolve(request));
                             }
+                            // The browser drops everything it kept for this site: cookies, storage and cached responses.
+                            response.setHeader("Clear-Site-Data", CLEAR_SITE_DATA);
                             response.setStatus(HttpStatus.NO_CONTENT.value());
                         }))
                 .addFilterAfter(new AbsoluteSessionTimeoutFilter(clock), SecurityContextHolderFilter.class)
