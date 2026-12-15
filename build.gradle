@@ -22,6 +22,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.springframework.security:spring-security-crypto'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.0'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
@@ -35,4 +36,15 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// Operator tool: a new random initial password for an association (see ResetPasswordTool).
+// ./gradlew resetPassword -Pemail=info@example.org
+tasks.register('resetPassword', JavaExec) {
+	group = 'operations'
+	description = 'Sets a new random initial password for an association (-Pemail=...)'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'io.github.luisfcalmeida.adoptionplatform.operations.ResetPasswordTool'
+	args = providers.gradleProperty('email').map { [it] }.getOrElse([])
+	standardInput = System.in
 }

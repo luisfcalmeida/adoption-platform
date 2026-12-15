@@ -55,7 +55,7 @@ public class AdoptionApplication {
     public AdoptionApplication(Animal animal, String applicantName, String applicantEmail, String applicantPhone, String message) {
         this.animal = animal;
         this.applicantName = applicantName;
-        this.applicantEmail = applicantEmail;
+        this.applicantEmail = EmailAddresses.normalize(applicantEmail);
         this.applicantPhone = applicantPhone;
         this.message = message;
     }
