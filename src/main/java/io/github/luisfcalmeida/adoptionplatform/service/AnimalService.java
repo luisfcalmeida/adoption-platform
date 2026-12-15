@@ -31,8 +31,8 @@ public class AnimalService {
     }
 
     /** One page of animals, always in the same order (by id) so pages don't overlap or skip animals. */
-    public Page<Animal> findPage(int page, int size) {
-        return animalRepository.findAll(PageRequest.of(page, size, Sort.by("id")));
+    public Page<Animal> findPage(AnimalFilter filter, int page, int size) {
+        return animalRepository.findAll(filter.toSpecification(), PageRequest.of(page, size, Sort.by("id")));
     }
 
     public Optional<Animal> findById(Long id) {

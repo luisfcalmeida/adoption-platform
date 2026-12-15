@@ -6,6 +6,10 @@ import io.github.luisfcalmeida.adoptionplatform.dto.PageResponse;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAdoptionStatusRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
+import io.github.luisfcalmeida.adoptionplatform.enums.AdoptionStatus;
+import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSize;
+import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSpecies;
+import io.github.luisfcalmeida.adoptionplatform.service.AnimalFilter;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -32,13 +36,18 @@ public class AnimalController {
 
     public static final int MAX_PAGE_SIZE = 100;
 
-    @Operation(summary = "List animals, one page at a time, ordered by id")
+    @Operation(summary = "List animals, one page at a time, ordered by id",
+            description = "Optionally only one species, one animal size (`animalSize`; `size` is the page size) or one adoption status.")
     @ApiResponse(responseCode = "200", description = "A page of animals")
-    @ApiResponse(responseCode = "400", description = "`page` or `size` is out of range or not a number")
+    @ApiResponse(responseCode = "400", description = "`page` or `size` is out of range or not a number, or a filter is not one of its values")
     @GetMapping
     public PageResponse<AnimalResponse> getAnimals(@RequestParam(defaultValue = "0") @Min(0) int page,
-                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
-        return PageResponse.from(animalService.findPage(page, size), AnimalResponse::from);
+                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size,
+                                                   @RequestParam(required = false) AnimalSpecies species,
+                                                   @RequestParam(required = false) AnimalSize animalSize,
+                                                   @RequestParam(required = false) AdoptionStatus adoptionStatus) {
+        AnimalFilter filter = new AnimalFilter(species, animalSize, adoptionStatus);
+        return PageResponse.from(animalService.findPage(filter, page, size), AnimalResponse::from);
     }
 
     @Operation(summary = "Get one animal")

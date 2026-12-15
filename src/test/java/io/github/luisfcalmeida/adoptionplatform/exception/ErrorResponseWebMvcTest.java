@@ -2,6 +2,7 @@ package io.github.luisfcalmeida.adoptionplatform.exception;
 
 import io.github.luisfcalmeida.adoptionplatform.controller.AnimalController;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.github.luisfcalmeida.adoptionplatform.service.AnimalFilter;
 import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -226,7 +227,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void listReturnsAPageWithItsMetadata() throws Exception {
-            when(animalService.findPage(1, 2)).thenReturn(new PageImpl<>(List.of(), PageRequest.of(1, 2), 5));
+            when(animalService.findPage(AnimalFilter.ANY, 1, 2)).thenReturn(new PageImpl<>(List.of(), PageRequest.of(1, 2), 5));
 
             mockMvc.perform(get("/api/animals").param("page", "1").param("size", "2"))
                     .andExpect(status().isOk())
@@ -239,11 +240,11 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void defaultsToTheFirstPageOf20() throws Exception {
-            when(animalService.findPage(0, 20)).thenReturn(Page.empty(PageRequest.of(0, 20)));
+            when(animalService.findPage(AnimalFilter.ANY, 0, 20)).thenReturn(Page.empty(PageRequest.of(0, 20)));
 
             mockMvc.perform(get("/api/animals")).andExpect(status().isOk());
 
-            verify(animalService).findPage(0, 20);
+            verify(animalService).findPage(AnimalFilter.ANY, 0, 20);
         }
 
         @Test
@@ -274,7 +275,7 @@ class ErrorResponseWebMvcTest {
 
         @Test
         void unexpectedExceptionReturnsGeneric500WithoutDetails() throws Exception {
-            when(animalService.findPage(anyInt(), anyInt())).thenThrow(new IllegalStateException("connection to db-host:5432 refused"));
+            when(animalService.findPage(any(), anyInt(), anyInt())).thenThrow(new IllegalStateException("connection to db-host:5432 refused"));
 
             mockMvc.perform(get("/api/animals"))
                     .andExpect(status().isInternalServerError())

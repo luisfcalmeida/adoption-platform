@@ -74,9 +74,10 @@ class AnimalServiceTest {
         @Test
         void asksForTheRequestedPageSortedById() {
             Page<Animal> page = Page.empty();
-            when(animalRepository.findAll(PageRequest.of(2, 10, Sort.by("id")))).thenReturn(page);
+            when(animalRepository.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Animal>>any(),
+                    org.mockito.ArgumentMatchers.eq(PageRequest.of(2, 10, Sort.by("id"))))).thenReturn(page);
 
-            assertThat(service.findPage(2, 10)).isSameAs(page);
+            assertThat(service.findPage(AnimalFilter.ANY, 2, 10)).isSameAs(page);
         }
 
         @Test

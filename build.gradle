@@ -40,6 +40,14 @@ tasks.named('test') {
 	useJUnitPlatform()
 }
 
+// The React app (frontend/), when built with `npm run build`, is served by Spring Boot from the same origin.
+// The Dockerfile always builds it; a local build without it simply has no web pages.
+processResources {
+	from('frontend/dist') {
+		into 'static'
+	}
+}
+
 // Operator tool: a new random initial password for an association (see ResetPasswordTool).
 // ./gradlew resetPassword -Pemail=info@example.org
 tasks.register('resetPassword', JavaExec) {

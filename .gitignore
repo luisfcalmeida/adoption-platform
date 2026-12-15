@@ -38,3 +38,8 @@ out/
 
 ### Environment Variables ###
 .env
+
+### Frontend ###
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo

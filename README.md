@@ -2,23 +2,40 @@
 
 A web platform that connects animal rescue associations with people looking to adopt.
 
-**Live demo:** https://adoption-platform-2vli.onrender.com/api/animals
+**Live site:** https://adoption-platform-2vli.onrender.com
+
+**API:** https://adoption-platform-2vli.onrender.com/api/animals
 
 **API docs (Swagger UI):** https://adoption-platform-2vli.onrender.com/swagger-ui.html
 
 > Hosted on a free tier: the first request after a period of inactivity may take up to a minute.
 
 ## How to run locally
-- Prerequisites: Java 21, Docker
+- Prerequisites: Java 21, Docker, Node.js 24 (for the web pages)
 - Copy `.env.example` to `.env` and fill in `DB_PASSWORD` and `TOTP_ENCRYPTION_KEY` (32 random bytes in Base64; `.env.example` shows how to generate it)
 - Run `docker compose up -d`
 - Run `./gradlew bootRun`
 - Open `http://localhost:8080/api/animals`
 
+**Web pages (React, in `frontend/`):**
+- While working on them: `cd frontend`, `npm ci`, `npm run dev`, and open the address Vite prints (`http://localhost:5173`). Vite forwards `/api` and `/images` to the app on port 8080, so the browser sees one origin.
+- As in production: `cd frontend`, `npm ci`, `npm run build`, then `./gradlew bootRun` and open `http://localhost:8080`. The build goes into the jar and Spring Boot serves it (the Dockerfile does this on every deploy).
+- Tests: `npm test` in `frontend/`.
+
+## Web pages
+The React app is served by Spring Boot from the same origin as the API, so it needs no CORS and the session and CSRF cookies work as they are (separate hosts under `onrender.com` would be different sites, and browsers wouldn't send the cookies).
+
+- `/`: a short introduction with how adoption works, then the animals, 12 per page, filtered by species, size and "available only". The filters live in the address (`/?species=CAT&size=SMALL&available=1&page=1`), so a filtered list can be shared or reloaded.
+- `/animals/{id}`: an animal's profile and, while it's available, the adoption application form (name, email, optional phone and message; the same limits as the API, the API's field errors shown next to each field, and what happens next once it's sent).
+
+The pages follow the system's light or dark mode, work from phone to desktop, and use view transitions (the photo moves from the card into the profile). Animations are turned off for people who ask their system for reduced motion. The fonts (Bricolage Grotesque, Inter, Instrument Serif; all under the SIL Open Font License) are bundled into the build and served by the app.
+
+Everything from the API is shown as text (React escapes it; no HTML is ever inserted). Photos are only shown from the app's own `/images/`. Nothing is stored in the browser and there are no analytics or third-party scripts.
+
 ## API endpoints
 Browsing animals and submitting an application are public. Every other endpoint needs an association to be logged in (see [Authentication](#authentication)); without a session it answers `401`. An association can only change its own animals and see or review applications for them; anything of another association answers `403` (see [Authorization](#authorization)). Every `POST`, `PUT`, `PATCH` and `DELETE` also needs the CSRF token, or it answers `403`.
 
-- `GET /api/animals?page=0&size=20`: returns one page of animals, ordered by id. `page` starts at 0 (default 0); `size` is 1 to 100 (default 20). The response is `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}` (400 if `page` or `size` is out of range)
+- `GET /api/animals?page=0&size=20`: returns one page of animals, ordered by id. `page` starts at 0 (default 0); `size` is 1 to 100 (default 20). Optional filters: `species` (`DOG`, `CAT`, `OTHER`), `animalSize` (`SMALL`, `MEDIUM`, `LARGE`, `GIANT`; `size` is the page size) and `adoptionStatus` (`AVAILABLE`, `ADOPTED`). The response is `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}` (400 if `page` or `size` is out of range, or a filter isn't one of its values)
 - `GET /api/animals/{id}`: returns a single animal by its id (200 if it exists, 404 if it doesn't)
 - `POST /api/animals`: creates an animal for the logged-in association; an `associationId` in the body is ignored (201 if created, 400 if the data is invalid)
 - `PUT /api/animals/{id}`: replaces an animal's data; optional fields that are omitted are cleared (200 if updated, 400 if the data is invalid, 404 if the animal is not found)
@@ -83,7 +100,7 @@ The association always comes from the login, never from the request. Applicants'
 Each client IP can make up to 120 API requests per minute, submit up to 10 adoption applications per hour and try to log in 10 times per 15 minutes (on top of the general limit). Each account also accepts at most 10 password attempts and 5 TOTP codes per 15 minutes, from any IP (with the password, 5 codes per 15 minutes leave about a 0.14% chance a day of guessing a code); accounts are never locked, the attempts just refill over time. Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
 
 ## Security headers
-Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). Swagger UI gets a policy that only lets it load its own files. API responses (`/api/**`) also send `Cache-Control: no-store`.
+Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). The web pages and Swagger UI get policies that only let them load their own files (the web pages: no inline scripts or styles, nothing from other sites). API responses (`/api/**`) also send `Cache-Control: no-store`; the web pages are revalidated on every visit, and their build files (`/assets/`, named by content hash) are cached for a year.
 
 ## Logging
 Every response has an `X-Request-Id` header, and every log line written while handling that request carries the same id, so an error a client reports can be matched to its log lines. The id is always generated by the server; a value sent by the client is ignored. Each request ends with one log line: method, path (never the query string), status, duration and client IP. Validation failures, business-rule conflicts and rejected bodies are logged too, with field names only, never the submitted values; the database driver is configured to leave row values out of its error messages.
@@ -159,15 +176,15 @@ Associations log in with their email and a password. Accounts are created by the
 ## Tech Stack
 - Backend: Java, Spring Boot, Spring Data JPA, Spring Security, Spring Session, Flyway
 - Database: PostgreSQL
-- Frontend: React (planned)
+- Frontend: React, TypeScript, React Router, Vite (tests: Vitest, Testing Library)
 - Tooling: Docker, Gradle
-- Hosting: Render (app, via Docker) + Neon (PostgreSQL)
+- Hosting: Render (API and web pages in one Docker image) + Neon (PostgreSQL)
 
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
 2. Associations + adoption applications (business rules + unit tests) (done)
 3. Association login (Spring Security) + protected endpoints: login with TOTP, sessions and session management, CSRF, ownership (done)
-4. React: animal list + profile + application form, connected to the API
+4. React: animal list + profile + application form, connected to the API (public pages done; next: the associations' area: login with TOTP, their animals and applications, sessions)
 5. README polish, screenshots
 
 ## Definition of Done

@@ -109,6 +109,8 @@ public class SecurityConfig {
                                 hasAllAuthorities(AssociationAccount.PASSWORD_CHANGE_REQUIRED, AssociationAccount.FACTOR_PASSWORD),
                                 FULL_ACCESS))
                         .requestMatchers("/api/**").access(FULL_ACCESS)
+                        // The React app (FrontendController) and its build files.
+                        .requestMatchers(GET, "/", "/index.html", "/animals/*", "/assets/**", "/favicon.svg").permitAll()
                         .requestMatchers(GET, "/images/**", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll())
