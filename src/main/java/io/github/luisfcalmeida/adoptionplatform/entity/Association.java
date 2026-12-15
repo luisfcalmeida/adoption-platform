@@ -26,6 +26,21 @@ public class Association {
 
     private String description;
 
+    /** BCrypt hash with its algorithm prefix, e.g. {@code {bcrypt}$2a$12$...}. Null until the operator sets a password. */
+    @Column(name = "password_hash")
+    private String passwordHash;
+
+    @Column(nullable = false)
+    private boolean enabled = true;
+
+    /** True after the operator sets an initial password: it must be changed at the first login. */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword = true;
+
+    /** When an initial password stops working. Null for a password the association chose itself. */
+    @Column(name = "password_expires_at")
+    private Instant passwordExpiresAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -40,7 +55,7 @@ public class Association {
 
     public Association(String name, String email, String phone, String address, String description) {
         this.name = name;
-        this.email = email;
+        this.email = EmailAddresses.normalize(email);
         this.phone = phone;
         this.address = address;
         this.description = description;
@@ -63,7 +78,7 @@ public class Association {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = EmailAddresses.normalize(email);
     }
 
     public String getPhone() {
@@ -96,6 +111,44 @@ public class Association {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public Instant getPasswordExpiresAt() {
+        return passwordExpiresAt;
+    }
+
+    /** A password set by the operator: it expires, and must be changed at the first login. */
+    public void setInitialPassword(String passwordHash, Instant expiresAt) {
+        this.passwordHash = passwordHash;
+        this.mustChangePassword = true;
+        this.passwordExpiresAt = expiresAt;
+    }
+
+    /** A password the association chose itself: it doesn't expire. */
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.mustChangePassword = false;
+        this.passwordExpiresAt = null;
+    }
+
+    public boolean isPasswordExpired(Instant now) {
+        return passwordExpiresAt != null && !now.isBefore(passwordExpiresAt);
     }
 
 }

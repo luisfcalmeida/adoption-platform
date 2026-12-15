@@ -72,6 +72,13 @@ All errors return the same JSON format, whatever the client's `Accept` header. S
 - `Request body too large` (413): the request body is larger than 64 KB; `errors` is empty
 - `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable, which is reported after at most 5 seconds); no details are exposed, and the error is logged
 
+## Association accounts
+Associations will log in with their email and a password (login arrives in a later milestone). Accounts are created by the operator; there is no public sign-up and no demo login.
+
+- **Passwords:** 15 to 64 characters, any characters, no rules about digits or symbols, and never forced to change periodically. Rejected: passwords from a list of about 11,000 common breached passwords (derived from [SecLists](https://github.com/danielmiessler/SecLists), MIT), and passwords containing words tied to the platform (`adoption`, `adopt`, `rescue`, `shelter`, `animal`, `association`, `platform`, `password`) or to the account's own name and email. Passwords are checked exactly as typed and stored as BCrypt hashes (cost 12).
+- **Initial password / reset:** the operator runs `./gradlew resetPassword -Pemail=<association email>` with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. Send it through a different channel than the association's email.
+- Emails are stored in lowercase.
+
 ## Known limitations
 - **Applicant emails aren't verified.** Anyone can submit an application with someone else's email address. The rate limit (10 applications per hour per IP) and the rule of one pending application per email and animal limit the abuse; a confirmation link can be added once the platform sends emails.
 - **No authentication yet.** Until associations can log in, every endpoint is public, including creating, changing and deleting animals and reviewing applications.
