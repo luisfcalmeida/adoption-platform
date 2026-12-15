@@ -35,12 +35,22 @@ class FrontendControllerTest {
     }
 
     @Test
+    void everyListedPageIsMapped() throws Exception {
+        // PAGES and the @GetMapping list are written twice (annotations can't take an array constant).
+        for (String page : FrontendController.PAGES) {
+            mockMvc.perform(get(page.replace("{id}", "7"))).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        }
+    }
+
+    @Test
     void knowsItsOwnPages() {
         assertThat(FrontendController.isPage("/")).isTrue();
         assertThat(FrontendController.isPage("/animals/7")).isTrue();
         assertThat(FrontendController.isPage("/association/account")).isTrue();
         assertThat(FrontendController.isPage("/animals")).isFalse();
+        assertThat(FrontendController.isPage("/association/animals/new")).isTrue();
         assertThat(FrontendController.isPage("/association/other")).isFalse();
+        assertThat(FrontendController.isPage("/association/animals/7/more")).isFalse();
         assertThat(FrontendController.isPage("/api/animals")).isFalse();
     }
 

@@ -1,4 +1,4 @@
-import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router'
+import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router'
 import { AccountProvider, useAccount } from '../association/AccountContext'
 import { PawIcon } from './Icons'
 
@@ -57,8 +57,9 @@ function NavLinks() {
   if (signedIn && pathname.startsWith('/association')) {
     return (
       <div className="nav-links">
-        <Link to="/association" className="nav-link">Your area</Link>
-        <Link to="/association/account" className="nav-link">Account</Link>
+        <NavLink to="/association/animals" className="nav-link">Animals</NavLink>
+        <NavLink to="/association/applications" className="nav-link">Applications</NavLink>
+        <NavLink to="/association/account" className="nav-link">Account</NavLink>
         <button type="button" className="nav-cta" onClick={async () => {
           await logOut()
           navigate('/association/sign-in', { replace: true })

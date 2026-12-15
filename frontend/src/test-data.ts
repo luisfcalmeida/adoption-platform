@@ -31,3 +31,22 @@ export function fakeFetch(...responses: Array<{ status: number; body?: unknown; 
   }
   return { fetchFn, calls }
 }
+
+export type Answer = { status: number; body?: unknown }
+
+/**
+ * A fetch stand-in that answers by "METHOD /path" (query left out). A handler that's a list answers with its
+ * items in turn and then keeps answering with the last one.
+ */
+export function apiFake(handlers: Record<string, Answer | Answer[]>) {
+  const calls: Array<{ key: string; body: unknown }> = []
+  const fetchFn = async (url: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${url.split('?')[0]}`
+    calls.push({ key, body: init?.body ? JSON.parse(init.body as string) : undefined })
+    const handler = handlers[key]
+    const answer: Answer = (Array.isArray(handler) ? (handler.length > 1 ? handler.shift() : handler[0]) : handler) ?? { status: 404 }
+    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body),
+      { status: answer.status, headers: { 'Content-Type': 'application/json' } })
+  }
+  return { fetchFn, calls }
+}

@@ -28,7 +28,9 @@ The React app is served by Spring Boot from the same origin as the API, so it ne
 - `/`: a short introduction with how adoption works, then the animals, 12 per page, filtered by species, size and "available only". The filters live in the address (`/?species=CAT&size=SMALL&available=1&page=1`), so a filtered list can be shared or reloaded.
 - `/animals/{id}`: an animal's profile and, while it's available, the adoption application form (name, email, optional phone and message; the same limits as the API, the API's field errors shown next to each field, and what happens next once it's sent).
 - `/association/sign-in`: the associations' login, one step at a time as the API's `nextStep` says: email and password; on the first login a new password (the operator's one isn't asked twice) and adding the account to an authenticator app; then the app's 6-digit code. The authenticator setup shows the `otpauth://` link as a QR code drawn on the page as SVG (with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT): the secret never goes to another site or into an image file, and the key is also shown as text for typing in.
-- `/association`: the association's start page, with how many animals it lists and how many applications wait for an answer. Managing animals and applications comes in M4.2b.
+- `/association`: the association's start page, with how many animals it lists and how many applications wait for an answer.
+- `/association/animals`: the association's animals, with Edit, Mark adopted (after a confirmation that says its pending applications are rejected), Mark available and Delete (after a confirmation; an animal with applications can't be deleted, and the page says to mark it as adopted instead). `/association/animals/new` and `/association/animals/{id}` are the form to add or edit one: name, species, sex, optional size, birth date and description, with the API's limits and its field errors next to each field. There's no photo upload yet: editing keeps an animal's existing photo (the API's `PUT` clears fields that are left out, so the form sends it back unchanged).
+- `/association/applications`: applications for the association's animals, waiting ones first (tabs for approved, rejected and all, kept in the address), with the applicant's email and phone as `mailto:` and `tel:` links and their message. Approving and rejecting ask for a confirmation that says what else happens (approving marks the animal as adopted and rejects its other waiting applications).
 - `/association/account`: change the password, see where the account is logged in (browser, IP, when) and end one or all other sessions (with the password), and log out.
 
 The associations' pages ask the API who is logged in (`GET /api/auth/me`) only when they're opened, and keep that in memory only; a `401` from any call goes back to the login with a message. Password fields are `type=password` with a show/hide button, accept pasting and password managers (`autocomplete` set to `current-password` or `new-password`), and are never trimmed; the code field uses `autocomplete="one-time-code"` and a numeric keyboard. Logging out is in the navigation bar on every associations' page.
@@ -156,20 +158,21 @@ Associations log in with their email and a password. Accounts are created by the
 - Emails are stored in lowercase, and login ignores case.
 
 ## Known limitations
+- **No photo upload.** Associations can't add or change an animal's photo from the web pages yet; the API accepts an `https://` URL or a bundled `/images/` path, and the pages only show bundled ones.
 - **Applicant emails aren't verified.** Anyone can submit an application with someone else's email address. The rate limit (10 applications per hour per IP) and the rule of one pending application per email and animal limit the abuse; a confirmation link can be added once the platform sends emails.
 
 ## MVP Scope
 
 ### Public users (no account)
-- [ ] Browse all animals (adopted ones are marked as adopted)
-- [ ] View an animal's profile (name, species, age, description, photo...)
-- [ ] Submit an adoption application
+- [x] Browse all animals (adopted ones are marked as adopted)
+- [x] View an animal's profile (name, species, age, description, photo...)
+- [x] Submit an adoption application
 
 ### Rescue associations (authenticated)
 - [x] Log in (web pages: password, first-login password change, authenticator setup, code; sessions and logout)
-- [ ] Add, edit and remove animals
-- [ ] Mark an animal as adopted
-- [ ] Review adoption applications (approve / reject)
+- [x] Add, edit and remove animals (photos: not yet; see Known limitations)
+- [x] Mark an animal as adopted
+- [x] Review adoption applications (approve / reject)
 
 ## Out of Scope (for now)
 - Association self-registration (accounts created manually)
