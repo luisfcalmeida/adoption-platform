@@ -20,7 +20,7 @@ class RequestValidationTest {
     private static final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private static CreateAnimalRequest animalWith(String description, String photoUrl) {
-        return new CreateAnimalRequest("Buddy", description, photoUrl, AnimalSpecies.DOG, null, AnimalSex.MALE, null, 1L);
+        return new CreateAnimalRequest("Buddy", description, photoUrl, AnimalSpecies.DOG, null, AnimalSex.MALE, null);
     }
 
     private static CreateApplicationRequest applicationWith(String phone, String message) {

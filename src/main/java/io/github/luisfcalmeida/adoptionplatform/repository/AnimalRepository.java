@@ -14,4 +14,7 @@ public interface AnimalRepository extends JpaRepository<Animal, Long> {
     @Override
     @EntityGraph(attributePaths = "association")
     Page<Animal> findAll(Pageable pageable);
+
+    @EntityGraph(attributePaths = "association")
+    Page<Animal> findByAssociationId(Long associationId, Pageable pageable);
 }

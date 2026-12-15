@@ -39,14 +39,15 @@ public class AnimalService {
         return animalRepository.findById(id);
     }
 
-    public Animal create(CreateAnimalRequest request) {
-        Optional<Association> optionalAssociation = associationRepository.findById(request.associationId());
+    /** The logged-in association's own animals, by id. */
+    public Page<Animal> findPageOfAssociation(Long associationId, int page, int size) {
+        return animalRepository.findByAssociationId(associationId, PageRequest.of(page, size, Sort.by("id")));
+    }
 
-        if (optionalAssociation.isEmpty()) {
-            throw new ResourceNotFoundException("Association not found with id " + request.associationId());
-        }
-
-        Association association = optionalAssociation.get();
+    /** The animal belongs to the logged-in association; the request can't choose another one. */
+    public Animal create(CreateAnimalRequest request, Long associationId) {
+        Association association = associationRepository.findById(associationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Association not found with id " + associationId));
 
         Animal animal = new Animal(
                 request.name(),
@@ -61,11 +62,12 @@ public class AnimalService {
         return animalRepository.save(animal);
     }
 
-    public Optional<Animal> update(Long id, UpdateAnimalRequest request) {
+    public Optional<Animal> update(Long id, UpdateAnimalRequest request, Long associationId) {
         Optional<Animal> optionalAnimal = animalRepository.findById(id);
 
         if (optionalAnimal.isPresent()) {
             Animal animal = optionalAnimal.get();
+            Ownership.requireOwner(animal, associationId);
             animal.setName(request.name());
             animal.setDescription(request.description());
             animal.setPhotoUrl(request.photoUrl());
@@ -79,11 +81,12 @@ public class AnimalService {
         }
     }
 
-    public Optional<Animal> updateAdoptionStatus(Long id, UpdateAdoptionStatusRequest request) {
+    public Optional<Animal> updateAdoptionStatus(Long id, UpdateAdoptionStatusRequest request, Long associationId) {
         Optional<Animal> optionalAnimal = animalRepository.findById(id);
 
         if (optionalAnimal.isPresent()) {
             Animal animal = optionalAnimal.get();
+            Ownership.requireOwner(animal, associationId);
 
             if (request.adoptionStatus() == AdoptionStatus.ADOPTED) {
                 adoptionApplicationService.markAnimalAsAdopted(animal);
@@ -98,10 +101,12 @@ public class AnimalService {
         }
     }
 
-    public boolean delete(Long id) {
-        if (!animalRepository.existsById(id)) {
+    public boolean delete(Long id, Long associationId) {
+        Optional<Animal> optionalAnimal = animalRepository.findById(id);
+        if (optionalAnimal.isEmpty()) {
             return false;
         }
+        Ownership.requireOwner(optionalAnimal.get(), associationId);
 
         if (adoptionApplicationService.hasApplications(id)) {
             throw new BusinessRuleException("Animal with id " + id + " has adoption applications and cannot be deleted.");

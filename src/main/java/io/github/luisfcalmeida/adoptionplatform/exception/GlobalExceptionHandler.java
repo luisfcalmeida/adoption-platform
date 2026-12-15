@@ -96,6 +96,14 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
     }
 
+    /** Another association's animal or application. Logged like Spring Security's other refusals. */
+    @ExceptionHandler(NotOwnerException.class)
+    public ResponseEntity<ErrorResponse> handleNotOwner(NotOwnerException ex, HttpServletRequest request) {
+        log.warn("Access denied (not the owner): {} {} account={}: {}", request.getMethod(), request.getRequestURI(),
+                ex.getAssociationId(), ex.getMessage());
+        return error(HttpStatus.FORBIDDEN, messageFor(HttpStatus.FORBIDDEN));
+    }
+
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
         HttpHeaders headers = new HttpHeaders();
