@@ -57,7 +57,7 @@ class SecurityHeadersFilterTest {
 
     @Test
     void frontendPagesGetTheirOwnStrictPolicyAndAreRevalidated() throws Exception {
-        for (String page : new String[]{"/", "/index.html", "/animals/2"}) {
+        for (String page : new String[]{"/", "/index.html", "/animals/2", "/association", "/association/sign-in"}) {
             MockHttpServletResponse response = responseFor(page);
 
             assertThat(response.getHeader("Content-Security-Policy")).as(page)

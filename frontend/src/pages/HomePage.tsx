@@ -178,7 +178,11 @@ function HowItWorks() {
         <li className="tile tint-lilac"><span className="tile-n">3</span><div><h3>Meet</h3><p>The association contacts you to arrange a visit.</p></div></li>
         <li className="tile tile-dark" id="associations">
           <span className="tile-n"><SparkIcon /></span>
-          <div><h3>Run a rescue?</h3><p>Associations list their animals and review applications here, with two-factor sign-in. Their area is coming soon.</p></div>
+          <div>
+            <h3>Run a rescue?</h3>
+            <p>Associations list their animals and review applications here, with a two-step login.</p>
+            <Link to="/association/sign-in" className="tile-link">Log in →</Link>
+          </div>
         </li>
       </ol>
     </section>

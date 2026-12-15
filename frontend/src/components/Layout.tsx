@@ -1,7 +1,16 @@
-import { Link, Outlet, ScrollRestoration, useNavigation } from 'react-router'
+import { Link, Outlet, ScrollRestoration, useLocation, useNavigate, useNavigation } from 'react-router'
+import { AccountProvider, useAccount } from '../association/AccountContext'
 import { PawIcon } from './Icons'
 
 export function Layout() {
+  return (
+    <AccountProvider>
+      <Page />
+    </AccountProvider>
+  )
+}
+
+function Page() {
   const navigation = useNavigation()
   return (
     <div className="app">
@@ -13,11 +22,7 @@ export function Layout() {
             <span className="logo"><PawIcon /></span>
             Adoption Platform
           </Link>
-          <div className="nav-links">
-            <a href="/#animals" className="nav-link">Animals</a>
-            <a href="/#how" className="nav-link">How it works</a>
-            <a href="/#associations" className="nav-cta">For associations</a>
-          </div>
+          <NavLinks />
         </nav>
       </header>
       <main id="main" tabIndex={-1}><Outlet /></main>
@@ -28,7 +33,7 @@ export function Layout() {
             <ul className="footer-links">
               <li><a href="/#animals">Animals</a></li>
               <li><a href="/#how">How it works</a></li>
-              <li><a href="/#associations">For associations</a></li>
+              <li><Link to="/association">For associations</Link></li>
             </ul>
           </div>
           <p className="footer-word" aria-hidden="true">adopt.</p>
@@ -39,6 +44,35 @@ export function Layout() {
         </div>
       </footer>
       <ScrollRestoration />
+    </div>
+  )
+}
+
+/** The public links; on the associations' pages, once logged in, their area and a visible logout (ASVS V7.4.4). */
+function NavLinks() {
+  const { state, logOut } = useAccount()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const signedIn = state.status === 'signed-in' && state.account.nextStep === 'NONE'
+  if (signedIn && pathname.startsWith('/association')) {
+    return (
+      <div className="nav-links">
+        <Link to="/association" className="nav-link">Your area</Link>
+        <Link to="/association/account" className="nav-link">Account</Link>
+        <button type="button" className="nav-cta" onClick={async () => {
+          await logOut()
+          navigate('/association/sign-in', { replace: true })
+        }}>Log out</button>
+      </div>
+    )
+  }
+  return (
+    <div className="nav-links">
+      <a href="/#animals" className="nav-link">Animals</a>
+      <a href="/#how" className="nav-link">How it works</a>
+      <Link to={signedIn ? '/association' : '/association/sign-in'} className="nav-cta">
+        {signedIn ? 'Your area' : 'For associations'}
+      </Link>
     </div>
   )
 }

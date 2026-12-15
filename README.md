@@ -27,10 +27,15 @@ The React app is served by Spring Boot from the same origin as the API, so it ne
 
 - `/`: a short introduction with how adoption works, then the animals, 12 per page, filtered by species, size and "available only". The filters live in the address (`/?species=CAT&size=SMALL&available=1&page=1`), so a filtered list can be shared or reloaded.
 - `/animals/{id}`: an animal's profile and, while it's available, the adoption application form (name, email, optional phone and message; the same limits as the API, the API's field errors shown next to each field, and what happens next once it's sent).
+- `/association/sign-in`: the associations' login, one step at a time as the API's `nextStep` says: email and password; on the first login a new password (the operator's one isn't asked twice) and adding the account to an authenticator app; then the app's 6-digit code. The authenticator setup shows the `otpauth://` link as a QR code drawn on the page as SVG (with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT): the secret never goes to another site or into an image file, and the key is also shown as text for typing in.
+- `/association`: the association's start page, with how many animals it lists and how many applications wait for an answer. Managing animals and applications comes in M4.2b.
+- `/association/account`: change the password, see where the account is logged in (browser, IP, when) and end one or all other sessions (with the password), and log out.
+
+The associations' pages ask the API who is logged in (`GET /api/auth/me`) only when they're opened, and keep that in memory only; a `401` from any call goes back to the login with a message. Password fields are `type=password` with a show/hide button, accept pasting and password managers (`autocomplete` set to `current-password` or `new-password`), and are never trimmed; the code field uses `autocomplete="one-time-code"` and a numeric keyboard. Logging out is in the navigation bar on every associations' page.
 
 The pages follow the system's light or dark mode, work from phone to desktop, and use view transitions (the photo moves from the card into the profile). Animations are turned off for people who ask their system for reduced motion. The fonts (Bricolage Grotesque, Inter, Instrument Serif; all under the SIL Open Font License) are bundled into the build and served by the app.
 
-Everything from the API is shown as text (React escapes it; no HTML is ever inserted). Photos are only shown from the app's own `/images/`. Nothing is stored in the browser and there are no analytics or third-party scripts.
+Everything from the API is shown as text (React escapes it; no HTML is ever inserted). Photos are only shown from the app's own `/images/`. Nothing is stored in the browser (no `localStorage`, `sessionStorage` or IndexedDB; the account and the TOTP secret during setup are only kept in memory) and there are no analytics or third-party scripts.
 
 ## API endpoints
 Browsing animals and submitting an application are public. Every other endpoint needs an association to be logged in (see [Authentication](#authentication)); without a session it answers `401`. An association can only change its own animals and see or review applications for them; anything of another association answers `403` (see [Authorization](#authorization)). Every `POST`, `PUT`, `PATCH` and `DELETE` also needs the CSRF token, or it answers `403`.
@@ -57,7 +62,7 @@ Browsing animals and submitting an application are public. Every other endpoint 
 - `GET /api/auth/sessions`: the association's active sessions: when and from where (IP, browser) each logged in, when it was last used, and which is this one; `id` is a handle, not the session token
 - `POST /api/auth/sessions/{id}/end`: ends another of its sessions, with `{"password"}` (204; 400 if the password is wrong; 404 if there's no such session; 409 for the current one: use logout)
 - `POST /api/auth/sessions/end-others`: ends all its other sessions, with `{"password"}`; returns `{"ended"}` (200)
-- `POST /api/auth/logout`: ends the session (204)
+- `POST /api/auth/logout`: ends the session (204) and sends `Clear-Site-Data: "cache", "cookies", "storage"`, so the browser also drops the site's cookies, storage and cached responses
 
 ## Authorization
 "Password only" is a session where the password was accepted but the TOTP code wasn't (yet); "Full login" has both.
@@ -161,7 +166,7 @@ Associations log in with their email and a password. Accounts are created by the
 - [ ] Submit an adoption application
 
 ### Rescue associations (authenticated)
-- [ ] Log in
+- [x] Log in (web pages: password, first-login password change, authenticator setup, code; sessions and logout)
 - [ ] Add, edit and remove animals
 - [ ] Mark an animal as adopted
 - [ ] Review adoption applications (approve / reject)

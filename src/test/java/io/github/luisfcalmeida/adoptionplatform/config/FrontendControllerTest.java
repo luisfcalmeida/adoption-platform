@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
@@ -27,10 +28,28 @@ class FrontendControllerTest {
     }
 
     @Test
+    void associationPagesReturnTheAppToo() throws Exception {
+        for (String page : new String[]{"/association", "/association/sign-in", "/association/account"}) {
+            mockMvc.perform(get(page)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        }
+    }
+
+    @Test
+    void knowsItsOwnPages() {
+        assertThat(FrontendController.isPage("/")).isTrue();
+        assertThat(FrontendController.isPage("/animals/7")).isTrue();
+        assertThat(FrontendController.isPage("/association/account")).isTrue();
+        assertThat(FrontendController.isPage("/animals")).isFalse();
+        assertThat(FrontendController.isPage("/association/other")).isFalse();
+        assertThat(FrontendController.isPage("/api/animals")).isFalse();
+    }
+
+    @Test
     void otherPathsStayDenied() throws Exception {
         mockMvc.perform(get("/animals")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/animals/2/edit")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/admin")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/association/other")).andExpect(status().isUnauthorized());
     }
 
     @Test
