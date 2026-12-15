@@ -35,14 +35,26 @@ class TotpTest {
     }
 
     @Test
-    void acceptsOneStepOfClockDriftEitherWayButNoMore() {
+    void acceptsTheCurrentAndThePreviousStepOnly() {
         Instant now = Instant.ofEpochSecond(1_234_567_890);
         long step = Totp.stepAt(now);
 
+        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step), now, null)).hasValue(step);
         assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step - 1), now, null)).hasValue(step - 1);
-        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step + 1), now, null)).hasValue(step + 1);
-        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step - 2), now, null)).isEmpty();
-        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step + 2), now, null)).isEmpty();
+        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step - 2), now, null)).as("older than 60 s").isEmpty();
+        assertThat(Totp.matchingStep(RFC_SECRET, Totp.codeAt(RFC_SECRET, step + 1), now, null)).as("a future step").isEmpty();
+    }
+
+    @Test
+    void aCodeWorksForAtMost60Seconds() {
+        long step = 41_152_263;
+        String code = Totp.codeAt(RFC_SECRET, step);
+        Instant start = Instant.ofEpochSecond(step * Totp.STEP_SECONDS);
+
+        assertThat(Totp.matchingStep(RFC_SECRET, code, start.minusSeconds(1), null)).isEmpty();
+        assertThat(Totp.matchingStep(RFC_SECRET, code, start, null)).hasValue(step);
+        assertThat(Totp.matchingStep(RFC_SECRET, code, start.plusSeconds(59), null)).hasValue(step);
+        assertThat(Totp.matchingStep(RFC_SECRET, code, start.plusSeconds(60), null)).isEmpty();
     }
 
     @Test
