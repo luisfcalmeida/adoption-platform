@@ -11,6 +11,7 @@ import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundExcept
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
 import io.github.luisfcalmeida.adoptionplatform.security.AbsoluteSessionTimeoutFilter;
 import io.github.luisfcalmeida.adoptionplatform.security.AssociationAccount;
+import io.github.luisfcalmeida.adoptionplatform.security.LoginSessions;
 import io.github.luisfcalmeida.adoptionplatform.security.PasswordPolicy;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -28,15 +29,8 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,7 +44,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Stream;
 
 /**
  * Login for associations: the only way to authenticate (ASVS V6.3.4). Sessions are server-side; the browser only
@@ -67,10 +60,8 @@ public class AuthController {
     /** BCrypt only reads 72 bytes; a longer password can't be a valid one (PasswordPolicy never allows it). */
     private static final int MAX_PASSWORD_BYTES = 72;
 
-    private final SecurityContextHolderStrategy securityContextHolder = SecurityContextHolder.getContextHolderStrategy();
     private final AuthenticationManager authenticationManager;
-    private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
-    private final SecurityContextRepository securityContextRepository;
+    private final LoginSessions loginSessions;
     private final AssociationRepository associationRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordPolicy passwordPolicy;
@@ -78,13 +69,11 @@ public class AuthController {
     private final ClientIpResolver clientIpResolver;
     private final Clock clock;
 
-    public AuthController(AuthenticationManager authenticationManager, SessionAuthenticationStrategy sessionAuthenticationStrategy,
-                          SecurityContextRepository securityContextRepository, AssociationRepository associationRepository,
-                          PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy, LoginAttemptLimiter loginAttemptLimiter,
-                          ClientIpResolver clientIpResolver, Clock clock) {
+    public AuthController(AuthenticationManager authenticationManager, LoginSessions loginSessions,
+                          AssociationRepository associationRepository, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
+                          LoginAttemptLimiter loginAttemptLimiter, ClientIpResolver clientIpResolver, Clock clock) {
         this.authenticationManager = authenticationManager;
-        this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
-        this.securityContextRepository = securityContextRepository;
+        this.loginSessions = loginSessions;
         this.associationRepository = associationRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicy = passwordPolicy;
@@ -102,7 +91,7 @@ public class AuthController {
     }
 
     @Operation(summary = "Log in with email and password; starts a session (__Host-SESSION cookie)")
-    @ApiResponse(responseCode = "200", description = "Logged in. If `mustChangePassword` is true, only /me, /password and /logout work until the password is changed")
+    @ApiResponse(responseCode = "200", description = "Password accepted. `nextStep` says what's still needed before full access: change the initial password, set up TOTP, or enter a TOTP code")
     @ApiResponse(responseCode = "400", description = "Email or password missing or malformed")
     @ApiResponse(responseCode = "401", description = "Invalid email or password (the same answer whether or not the email exists), or an expired initial password")
     @ApiResponse(responseCode = "403", description = "Missing or invalid CSRF token")
@@ -123,27 +112,29 @@ public class AuthController {
             throw e;
         }
 
-        startSession(authentication, request, response);
+        loginSessions.start(authentication, request, response);
         request.getSession().setAttribute(AbsoluteSessionTimeoutFilter.LOGGED_IN_AT, clock.instant());
 
         AssociationAccount account = (AssociationAccount) authentication.getPrincipal();
-        log.info("Login succeeded account={} client={}", account.getId(), clientIpResolver.resolve(request));
-        return AccountResponse.from(findAssociation(account));
+        log.info("Password accepted account={} client={}", account.getId(), clientIpResolver.resolve(request));
+        return AccountResponse.from(findAssociation(account), false);
     }
 
-    @Operation(summary = "The logged-in association")
+    @Operation(summary = "The logged-in association, and what's still needed before full access (`nextStep`)")
     @ApiResponse(responseCode = "200", description = "The association")
     @ApiResponse(responseCode = "401", description = "Not logged in")
     @GetMapping("/me")
-    public AccountResponse me(@AuthenticationPrincipal AssociationAccount account) {
-        return AccountResponse.from(findAssociation(account));
+    public AccountResponse me(@AuthenticationPrincipal AssociationAccount account, Authentication authentication) {
+        return AccountResponse.from(findAssociation(account),
+                LoginSessions.hasAuthority(authentication, AssociationAccount.FACTOR_TOTP));
     }
 
-    @Operation(summary = "Change the password: needs the current one; the new one must follow the password rules")
+    @Operation(summary = "Change the password: needs the current one; the new one must follow the password rules. "
+            + "Allowed with the initial password, or once the TOTP code was entered in this session")
     @ApiResponse(responseCode = "204", description = "Password changed; the session gets a new id")
     @ApiResponse(responseCode = "400", description = "Current password wrong, or the new one breaks a rule; `errors` says which")
     @ApiResponse(responseCode = "401", description = "Not logged in")
-    @ApiResponse(responseCode = "403", description = "Missing or invalid CSRF token")
+    @ApiResponse(responseCode = "403", description = "Missing or invalid CSRF token, or the TOTP code wasn't entered in this session")
     @PostMapping("/password")
     public ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordRequest change,
                                                @AuthenticationPrincipal AssociationAccount account,
@@ -169,30 +160,11 @@ public class AuthController {
         association.changePassword(passwordEncoder.encode(change.newPassword()));
         associationRepository.save(association);
 
-        // The session now gets full access (no more PASSWORD_CHANGE_REQUIRED), under a new session id.
-        AssociationAccount updated = AssociationAccount.from(association, clock.instant());
-        updated.eraseCredentials();
-        Authentication current = securityContextHolder.getContext().getAuthentication();
-        List<GrantedAuthority> authorities = Stream.concat(
-                        current.getAuthorities().stream()
-                                .filter(authority -> !AssociationAccount.PASSWORD_CHANGE_REQUIRED.equals(authority.getAuthority())),
-                        Stream.of(new SimpleGrantedAuthority(AssociationAccount.ROLE_ASSOCIATION)))
-                .distinct()
-                .map(GrantedAuthority.class::cast)
-                .toList();
-        startSession(UsernamePasswordAuthenticationToken.authenticated(updated, null, authorities), request, response);
+        // No more PASSWORD_CHANGE_REQUIRED; the factors already proven are kept; new session id.
+        loginSessions.refresh(association, null, request, response);
 
         log.info("Password changed account={} client={}", account.getId(), clientIpResolver.resolve(request));
         return ResponseEntity.noContent().build();
-    }
-
-    /** New session id and CSRF token, then the login is stored in the session (Spring Security doesn't do it by itself). */
-    private void startSession(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
-        SecurityContext context = securityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        securityContextHolder.setContext(context);
-        securityContextRepository.saveContext(context, request, response);
     }
 
     private Association findAssociation(AssociationAccount account) {

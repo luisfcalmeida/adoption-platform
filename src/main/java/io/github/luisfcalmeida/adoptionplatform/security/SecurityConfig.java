@@ -6,12 +6,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
@@ -27,13 +29,19 @@ import java.util.List;
 
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.security.authorization.AllAuthoritiesAuthorizationManager.hasAllAuthorities;
+import static org.springframework.security.authorization.AuthorizationManagers.anyOf;
 
 /**
  * Who may call what. Deny by default: anything not listed below is refused.
  * <ul>
  *   <li>Public: browsing animals, submitting an application, getting a CSRF token, logging in, Swagger, photos.</li>
- *   <li>Logged in (any account): who am I, change password, log out.</li>
- *   <li>Logged in with a chosen password ({@code ROLE_ASSOCIATION}): every other {@code /api/**} endpoint.</li>
+ *   <li>Password accepted (any account): who am I, enter the TOTP code, log out.</li>
+ *   <li>Change password: with the initial password ({@code PASSWORD_CHANGE_REQUIRED}), or after the TOTP code,
+ *       so a stolen password alone can't take over an account.</li>
+ *   <li>Set up TOTP: password accepted and already changed ({@code ROLE_ASSOCIATION}).</li>
+ *   <li>Everything else under {@code /api/**}: {@code ROLE_ASSOCIATION} plus both factors, password and TOTP
+ *       (ASVS V6.3.3).</li>
  * </ul>
  * Errors: not logged in → 401, logged in but not allowed (or a missing CSRF token) → 403, both in the
  * {@code ErrorResponse} format via {@code /error}. Security headers stay in {@code SecurityHeadersFilter}.
@@ -45,6 +53,10 @@ public class SecurityConfig {
     public static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
+    /** A password changed by the association, and both factors proven in this session. */
+    private static final AuthorizationManager<RequestAuthorizationContext> FULL_ACCESS = hasAllAuthorities(
+            AssociationAccount.ROLE_ASSOCIATION, AssociationAccount.FACTOR_PASSWORD, AssociationAccount.FACTOR_TOTP);
 
     /**
      * The CSRF token lives in a cookie that JavaScript can read (it's not a secret from the page itself) and
@@ -89,8 +101,14 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/api/animals/*/applications").permitAll()
                         .requestMatchers(GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(POST, "/api/auth/login").permitAll()
-                        .requestMatchers("/api/auth/me", "/api/auth/password").authenticated()
-                        .requestMatchers("/api/**").hasAuthority(AssociationAccount.ROLE_ASSOCIATION)
+                        .requestMatchers(GET, "/api/auth/me").hasAuthority(AssociationAccount.FACTOR_PASSWORD)
+                        .requestMatchers(POST, "/api/auth/totp").hasAuthority(AssociationAccount.FACTOR_PASSWORD)
+                        .requestMatchers(POST, "/api/auth/totp/setup", "/api/auth/totp/setup/confirm")
+                        .access(hasAllAuthorities(AssociationAccount.ROLE_ASSOCIATION, AssociationAccount.FACTOR_PASSWORD))
+                        .requestMatchers(POST, "/api/auth/password").access(anyOf(
+                                hasAllAuthorities(AssociationAccount.PASSWORD_CHANGE_REQUIRED, AssociationAccount.FACTOR_PASSWORD),
+                                FULL_ACCESS))
+                        .requestMatchers("/api/**").access(FULL_ACCESS)
                         .requestMatchers(GET, "/images/**", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().denyAll())

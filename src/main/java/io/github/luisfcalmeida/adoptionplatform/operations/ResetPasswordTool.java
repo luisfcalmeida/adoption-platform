@@ -21,7 +21,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Operator tool: gives an association a new random initial password (ASVS V6.4.1, V6.4.3).
+ * Operator tool: gives an association a new random initial password and removes its TOTP, so it sets up its
+ * authenticator app again (ASVS V6.4.1, V6.4.3, V6.4.4). Used for new accounts, forgotten passwords and lost
+ * devices. Before running it for an existing account, confirm the request really comes from the association
+ * through a channel other than its email (README, "Association accounts").
  * <p>
  * Run it from your own machine: {@code ./gradlew resetPassword -Pemail=info@example.org}.
  * It connects with {@code DB_URL}, {@code DB_USERNAME} and {@code DB_PASSWORD} (environment variables, or the
@@ -80,7 +83,8 @@ public final class ResetPasswordTool {
             Instant expiresAt = Instant.now().plus(InitialPasswords.VALIDITY);
             try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE association
-                    SET password_hash = ?, must_change_password = TRUE, password_expires_at = ?, updated_at = now()
+                    SET password_hash = ?, must_change_password = TRUE, password_expires_at = ?,
+                        totp_secret_encrypted = NULL, totp_confirmed = FALSE, totp_last_used_step = NULL, updated_at = now()
                     WHERE id = ?""")) {
                 update.setString(1, PasswordHashing.encoder().encode(password));
                 update.setTimestamp(2, Timestamp.from(expiresAt));
@@ -92,6 +96,7 @@ public final class ResetPasswordTool {
             System.out.println();
             System.out.println("New initial password (shown only once): " + password);
             System.out.println("It expires at " + expiresAt + " and must be changed at the first login.");
+            System.out.println("Its TOTP was removed: after changing the password, the association sets up its authenticator app again.");
             System.out.println("Send it to the association through a different channel than its email address.");
         }
     }

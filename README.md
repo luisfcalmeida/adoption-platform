@@ -10,7 +10,7 @@ A web platform that connects animal rescue associations with people looking to a
 
 ## How to run locally
 - Prerequisites: Java 21, Docker
-- Copy `.env.example` to `.env`
+- Copy `.env.example` to `.env` and fill in `DB_PASSWORD` and `TOTP_ENCRYPTION_KEY` (32 random bytes in Base64; `.env.example` shows how to generate it)
 - Run `docker compose up -d`
 - Run `./gradlew bootRun`
 - Open `http://localhost:8080/api/animals`
@@ -31,30 +31,41 @@ Browsing animals and submitting an application are public. Every other endpoint 
 - `GET /api/me/animals?page=0&size=20`: the logged-in association's animals, as a page like `GET /api/animals`
 - `GET /api/me/applications?status=PENDING&page=0&size=20`: applications for all of the logged-in association's animals, newest first; `status` is optional
 - `GET /api/auth/csrf`: sets the `__Host-XSRF-TOKEN` cookie (204)
-- `POST /api/auth/login`: logs an association in with `{"email", "password"}` and returns `{"id", "name", "email", "mustChangePassword"}` (200; 401 `Invalid email or password.`, whether or not the email exists)
-- `GET /api/auth/me`: the logged-in association (200, 401 if not logged in)
-- `POST /api/auth/password`: changes the password with `{"currentPassword", "newPassword"}` (204; 400 if the current password is wrong or the new one breaks a rule)
+- `POST /api/auth/login`: first login step, with `{"email", "password"}`; returns `{"id", "name", "email", "mustChangePassword", "totpSetUp", "nextStep"}` (200; 401 `Invalid email or password.`, whether or not the email exists)
+- `POST /api/auth/totp`: second login step, with `{"code"}` from the authenticator app (204; 400 if the code is wrong, expired or already used)
+- `POST /api/auth/totp/setup`: starts adding the account to an authenticator app; returns `{"secret", "otpauthUri"}` once (200; 409 if TOTP is already set up)
+- `POST /api/auth/totp/setup/confirm`: finishes the setup with `{"code"}`, a first code from the app (204; 400 if the code is wrong)
+- `GET /api/auth/me`: the logged-in association and its `nextStep` (200, 401 if not logged in)
+- `POST /api/auth/password`: changes the password with `{"currentPassword", "newPassword"}` (204; 400 if the current password is wrong or the new one breaks a rule; 403 for a chosen password until the TOTP code was entered)
 - `POST /api/auth/logout`: ends the session (204)
 
 ## Authorization
-| | Anonymous | Logged in, initial password | Logged in, own data | Logged in, another association's data |
-|---|---|---|---|---|
-| List and view animals | ✅ | ✅ | ✅ | ✅ |
-| Submit an application | ✅ | ✅ | ✅ | ✅ |
-| Create an animal | 401 | 403 | ✅ (always for its own association) | — |
-| Edit, change status, delete an animal | 401 | 403 | ✅ | 403 |
-| List an animal's applications (with applicants' contact details) | 401 | 403 | ✅ | 403 |
-| Approve or reject an application | 401 | 403 | ✅ | 403 |
-| `/api/me/animals`, `/api/me/applications` | 401 | 403 | ✅ (only its own) | — |
-| `/api/auth/me`, `/api/auth/password`, `/api/auth/logout` | 401 (logout: 204) | ✅ | ✅ | — |
+"Password only" is a session where the password was accepted but the TOTP code wasn't (yet); "Full login" has both.
+
+| | Anonymous | Initial password | Password only | Full login, own data | Full login, another association's data |
+|---|---|---|---|---|---|
+| List and view animals | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Submit an application | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Create an animal | 401 | 403 | 403 | ✅ (always for its own association) | — |
+| Edit, change status, delete an animal | 401 | 403 | 403 | ✅ | 403 |
+| List an animal's applications (with applicants' contact details) | 401 | 403 | 403 | ✅ | 403 |
+| Approve or reject an application | 401 | 403 | 403 | ✅ | 403 |
+| `/api/me/animals`, `/api/me/applications` | 401 | 403 | 403 | ✅ (only its own) | — |
+| `/api/auth/me`, `/api/auth/logout` | 401 (logout: 204) | ✅ | ✅ | ✅ | — |
+| `/api/auth/password` | 401 | ✅ | 403 | ✅ | — |
+| `/api/auth/totp` | 401 | 403 | ✅ | ✅ | — |
+| `/api/auth/totp/setup`, `/setup/confirm` | 401 | 403 | ✅ (until TOTP is set up) | 409 | — |
 
 The association always comes from the login, never from the request. Applicants' contact details are only ever returned to the association that owns the animal (and to the applicant, in the response to their own submission). Every refusal (`403`) is logged with the account id.
 
 ## Authentication
 - **Session:** `POST /api/auth/login` starts a server-side session, stored in PostgreSQL (Spring Session). The browser only gets the `__Host-SESSION` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). A session ends after 30 minutes without requests, 12 hours after login however active it is, or at logout. Logging in and changing the password give the session a new id.
 - **CSRF:** call `GET /api/auth/csrf` and send the value of the `__Host-XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header with every `POST`, `PUT`, `PATCH` and `DELETE`, login and applications included. The token changes at login and logout; fetch it again after either.
-- **First login:** an account with an operator-set initial password can only call `/me`, `/password` and `/logout` (other endpoints answer `403`) until it chooses its own password. An expired initial password can't log in; the operator sets a new one.
-- **Logging:** logins, failed logins, password changes, logouts and refused requests (`403`) are logged with the account id and client IP, never the email or password.
+- **Two-step login (TOTP):** the password alone gives no access to the association's data. Every account adds itself once to an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password...) and then sends the app's 6-digit code after the password at every login. Codes follow RFC 6238 (HMAC-SHA1, 30-second steps; one step of clock drift either way is accepted), and each code works only once, even from two requests at the same moment. Secrets are 160 random bits, stored encrypted with AES-256-GCM under the `TOTP_ENCRYPTION_KEY` key, so a copy of the database isn't enough to make codes. There are no recovery codes: a lost device goes through the operator's reset (see [Association accounts](#association-accounts)).
+- **`nextStep`:** the login and `/me` answers say what's still needed: `CHANGE_PASSWORD` (initial password), `SET_UP_TOTP`, `ENTER_TOTP_CODE`, or `NONE`. Each step gives the session a new id.
+- **First login:** an account with an operator-set initial password can only call `/me`, `/password` and `/logout` until it chooses its own password, then sets up TOTP. An expired initial password can't log in; the operator sets a new one.
+- **Changing a chosen password** needs the TOTP code first, so a stolen password alone can't lock the owner out.
+- **Logging:** logins, failed logins, accepted and refused TOTP codes, TOTP setups, password changes, logouts and refused requests (`403`) are logged with the account id and client IP, never the email, password, code or secret.
 
 ## Input rules
 - Request bodies are limited to 64 KB.
@@ -64,7 +75,7 @@ The association always comes from the login, never from the request. Applicants'
 - Validation messages are always in English.
 
 ## Rate limits
-Each client IP can make up to 120 API requests per minute, submit up to 10 adoption applications per hour and try to log in 10 times per 15 minutes (on top of the general limit). Each account also accepts at most 10 password attempts per 15 minutes, from any IP; accounts are never locked, the attempts just refill over time. Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
+Each client IP can make up to 120 API requests per minute, submit up to 10 adoption applications per hour and try to log in 10 times per 15 minutes (on top of the general limit). Each account also accepts at most 10 password attempts and 5 TOTP codes per 15 minutes, from any IP (with the password, 5 codes per 15 minutes leave about a 0.14% chance a day of guessing a code); accounts are never locked, the attempts just refill over time. Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
 
 ## Security headers
 Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). Swagger UI gets a policy that only lets it load its own files. API responses (`/api/**`) also send `Cache-Control: no-store`.
@@ -106,7 +117,8 @@ All errors return the same JSON format, whatever the client's `Accept` header. S
 Associations log in with their email and a password. Accounts are created by the operator; there is no public sign-up and no demo login.
 
 - **Passwords:** 15 to 64 characters, any characters, no rules about digits or symbols, and never forced to change periodically. Rejected: passwords from a list of about 11,000 common breached passwords (derived from [SecLists](https://github.com/danielmiessler/SecLists), MIT), and passwords containing words tied to the platform (`adoption`, `adopt`, `rescue`, `shelter`, `animal`, `association`, `platform`, `password`) or to the account's own name and email. Passwords are checked exactly as typed and stored as BCrypt hashes (cost 12).
-- **Initial password / reset:** the operator runs `./gradlew resetPassword -Pemail=<association email>` (in Windows PowerShell, quote it: `"-Pemail=<association email>"`, or the email is split at its first dot) with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. Send it through a different channel than the association's email.
+- **Initial password / reset / lost device:** the operator runs `./gradlew resetPassword -Pemail=<association email>` (in Windows PowerShell, quote it: `"-Pemail=<association email>"`, or the email is split at its first dot) with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. The reset also removes the account's TOTP, so the association sets up its authenticator app again after changing the password. Send the password through a different channel than the association's email.
+- **Before a reset of an existing account** (forgotten password or lost device), the operator confirms the request really comes from the association: call it back on the phone number on record (not one given in the request), and ask about something only the association knows, such as its animals or recent applications. A request that only arrives by email is not enough, since the email account may be what was lost or stolen.
 - **Changing the password:** needs the current password; the new one must follow the rules above and differ from the current one.
 - Emails are stored in lowercase, and login ignores case.
 
@@ -143,7 +155,7 @@ Associations log in with their email and a password. Accounts are created by the
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
 2. Associations + adoption applications (business rules + unit tests) (done)
-3. Association login (Spring Security) + protected endpoints (in progress: login, sessions, CSRF and ownership done; next: two-factor login and session management)
+3. Association login (Spring Security) + protected endpoints (in progress: login, sessions, CSRF, ownership and two-step login done; next: session management)
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
 

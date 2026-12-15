@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociationThatMustChangePassword;
+import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociationWithPasswordOnly;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -107,6 +108,17 @@ class SecurityRulesTest {
             when(animalService.delete(1L, 1L)).thenReturn(true);
 
             mockMvc.perform(delete("/api/animals/1").with(asAssociation())).andExpect(status().isNoContent());
+        }
+
+        @Test
+        void passwordAloneIsNotEnough() throws Exception {
+            mockMvc.perform(post("/api/animals").with(asAssociationWithPasswordOnly())
+                            .contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/api/applications/1/reject").with(asAssociationWithPasswordOnly()))
+                    .andExpect(status().isForbidden());
+
+            verifyNoInteractions(animalService, adoptionApplicationService);
         }
 
         @Test

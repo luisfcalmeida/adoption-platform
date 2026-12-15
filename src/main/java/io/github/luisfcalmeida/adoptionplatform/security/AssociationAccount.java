@@ -3,6 +3,7 @@ package io.github.luisfcalmeida.adoptionplatform.security;
 import io.github.luisfcalmeida.adoptionplatform.entity.Association;
 import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
@@ -21,6 +22,8 @@ import java.util.List;
  *   <li>{@link #PASSWORD_CHANGE_REQUIRED}: logged in with an operator-set initial password; may only see who
  *       it is, change the password and log out.</li>
  * </ul>
+ * Factors proven in this session are authorities too: {@link #FACTOR_PASSWORD} (added by Spring Security at
+ * login) and {@link #FACTOR_TOTP} (added by {@code TotpController}). Full access needs both (SecurityConfig).
  */
 public final class AssociationAccount implements UserDetails, CredentialsContainer {
 
@@ -29,6 +32,9 @@ public final class AssociationAccount implements UserDetails, CredentialsContain
 
     public static final String ROLE_ASSOCIATION = "ROLE_ASSOCIATION";
     public static final String PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+    public static final String FACTOR_PREFIX = "FACTOR_";
+    public static final String FACTOR_PASSWORD = FactorGrantedAuthority.PASSWORD_AUTHORITY;
+    public static final String FACTOR_TOTP = "FACTOR_TOTP";
 
     private final Long id;
     private final String email;

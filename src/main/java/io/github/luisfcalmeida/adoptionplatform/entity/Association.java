@@ -41,6 +41,21 @@ public class Association {
     @Column(name = "password_expires_at")
     private Instant passwordExpiresAt;
 
+    /** The TOTP secret, encrypted by {@code TotpSecretCipher}. Null until enrolment starts. */
+    @Column(name = "totp_secret_encrypted")
+    private String totpSecretEncrypted;
+
+    /** True once the association proved its app works by sending a first code. */
+    @Column(name = "totp_confirmed", nullable = false)
+    private boolean totpConfirmed;
+
+    /**
+     * The last step whose code was accepted. Read-only here: only AssociationRepository.recordTotpStep writes it,
+     * with a conditional update, so a stale copy of this entity can never lower it and let a code work twice.
+     */
+    @Column(name = "totp_last_used_step", insertable = false, updatable = false)
+    private Long totpLastUsedStep;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -149,6 +164,30 @@ public class Association {
 
     public boolean isPasswordExpired(Instant now) {
         return passwordExpiresAt != null && !now.isBefore(passwordExpiresAt);
+    }
+
+    public String getTotpSecretEncrypted() {
+        return totpSecretEncrypted;
+    }
+
+    public boolean isTotpConfirmed() {
+        return totpConfirmed;
+    }
+
+    public Long getTotpLastUsedStep() {
+        return totpLastUsedStep;
+    }
+
+    /** A new, not yet confirmed secret. Only allowed while TOTP isn't set up (a reset by the operator clears it). */
+    public void startTotpEnrolment(String encryptedSecret) {
+        if (totpConfirmed) {
+            throw new IllegalStateException("TOTP is already set up");
+        }
+        this.totpSecretEncrypted = encryptedSecret;
+    }
+
+    public void confirmTotp() {
+        this.totpConfirmed = true;
     }
 
 }

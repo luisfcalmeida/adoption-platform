@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LoginAttemptLimiterTest {
 
-    private final LoginAttemptLimiter limiter = new LoginAttemptLimiter(3, 900);
+    private final LoginAttemptLimiter limiter = new LoginAttemptLimiter(3, 900, 2, 900);
 
     @Test
     void allowsUpToTheLimitThenAsksToWait() {
@@ -30,5 +30,16 @@ class LoginAttemptLimiterTest {
 
         assertThatThrownBy(() -> limiter.check("contact@happypaws.example")).isInstanceOf(TooManyRequestsException.class);
         assertThatCode(() -> limiter.check("other@example.org")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void totpCodesHaveTheirOwnSmallerBudget() {
+        for (int i = 0; i < 2; i++) {
+            limiter.checkCode("contact@happypaws.example");
+        }
+
+        assertThatThrownBy(() -> limiter.checkCode("Contact@HappyPaws.Example")).isInstanceOf(TooManyRequestsException.class);
+        assertThatCode(() -> limiter.check("contact@happypaws.example"))
+                .as("refused codes don't use up the password attempts").doesNotThrowAnyException();
     }
 }
