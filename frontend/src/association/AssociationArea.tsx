@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import { useAccount } from './AccountContext'
 import { ErrorMessage, Loading } from '../components/Status'
 
@@ -31,5 +31,19 @@ export function AssociationArea() {
   if (pathname !== SIGN_IN && !fullAccess) {
     return <Navigate to={SIGN_IN} replace state={{ from: pathname }} />
   }
-  return <Outlet />
+  if (pathname === SIGN_IN) {
+    return <Outlet />
+  }
+  return (
+    <>
+      {/* On phones the navigation bar has no room for these links. */}
+      <nav className="area-nav" aria-label="Your area">
+        <NavLink to="/association" end>Home</NavLink>
+        <NavLink to="/association/animals">Animals</NavLink>
+        <NavLink to="/association/applications">Applications</NavLink>
+        <NavLink to="/association/account">Account</NavLink>
+      </nav>
+      <Outlet />
+    </>
+  )
 }

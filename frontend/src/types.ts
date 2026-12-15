@@ -66,3 +66,29 @@ export interface Session {
   userAgent: string | null
   current: boolean
 }
+
+export type ApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+
+/** An adoption application, as its animal's association sees it (with the applicant's contact details). */
+export interface Application {
+  id: number
+  applicantName: string
+  applicantEmail: string
+  applicantPhone: string | null
+  message: string | null
+  status: ApplicationStatus
+  createdAt: string
+  reviewedAt: string | null
+  animalId: number
+}
+
+/** What an association sends to create or replace an animal. */
+export interface AnimalInput {
+  name: string
+  description: string | null
+  photoUrl: string | null
+  species: Species
+  size: Size | null
+  sex: Sex
+  birthDate: string | null
+}

@@ -1,4 +1,4 @@
-import type { Account, Animal, AnimalFilter, NewApplication, NextStep, Page, Session, TotpSetup } from './types'
+import type { Account, AdoptionStatus, Animal, AnimalFilter, AnimalInput, Application, ApplicationStatus, NewApplication, NextStep, Page, Session, TotpSetup } from './types'
 
 /** An error answer from the API (its ErrorResponse format), or a network failure (status 0). */
 export class ApiError extends Error {
@@ -119,6 +119,36 @@ function toSessions(value: unknown): Session[] {
       clientIp: optionalString(item.clientIp), userAgent: optionalString(item.userAgent), current: item.current === true }))
 }
 
+const APPLICATION_STATUSES: readonly ApplicationStatus[] = ['PENDING', 'APPROVED', 'REJECTED']
+
+/** Applications carry personal data: checked field by field and copied with only the known fields. */
+function toApplication(value: unknown): Application | null {
+  if (!isObject(value) || typeof value.id !== 'number' || typeof value.applicantName !== 'string'
+    || typeof value.applicantEmail !== 'string' || typeof value.createdAt !== 'string' || typeof value.animalId !== 'number'
+    || !APPLICATION_STATUSES.some((status) => status === value.status)) {
+    return null
+  }
+  return {
+    id: value.id, applicantName: value.applicantName, applicantEmail: value.applicantEmail,
+    applicantPhone: optionalString(value.applicantPhone), message: optionalString(value.message),
+    status: value.status as ApplicationStatus, createdAt: value.createdAt, reviewedAt: optionalString(value.reviewedAt),
+    animalId: value.animalId,
+  }
+}
+
+function toApplicationPage(value: unknown): Page<Application> {
+  if (!isObject(value) || !Array.isArray(value.content) || typeof value.totalElements !== 'number' || typeof value.totalPages !== 'number') {
+    throw new ApiError(0, 'The server sent an answer this page does not understand.')
+  }
+  return {
+    content: value.content.map(toApplication).filter((item): item is Application => item !== null),
+    page: typeof value.page === 'number' ? value.page : 0,
+    size: typeof value.size === 'number' ? value.size : value.content.length,
+    totalElements: value.totalElements,
+    totalPages: value.totalPages,
+  }
+}
+
 export const api = {
   animals: (page: number, size: number, filter: AnimalFilter = {}) => {
     const query = new URLSearchParams({ page: String(page), size: String(size) })
@@ -148,6 +178,30 @@ export const api = {
     return isObject(answer) && typeof answer.ended === 'number' ? answer.ended : 0
   },
   logout: () => request<void>('POST', '/api/auth/logout'),
+  myAnimals: (page: number, size: number) => request<Page<Animal>>('GET', `/api/me/animals?page=${page}&size=${size}`),
+  /** Every animal of the association (a few requests of 100 if it has more). */
+  allMyAnimals: async () => {
+    const first = await request<Page<Animal>>('GET', '/api/me/animals?page=0&size=100')
+    const animals = [...first.content]
+    for (let page = 1; page < first.totalPages && page < 20; page++) {
+      animals.push(...(await request<Page<Animal>>('GET', `/api/me/animals?page=${page}&size=100`)).content)
+    }
+    return animals
+  },
+  createAnimal: (animal: AnimalInput) => request<Animal>('POST', '/api/animals', animal),
+  updateAnimal: (id: number, animal: AnimalInput) => request<Animal>('PUT', `/api/animals/${id}`, animal),
+  setAdoptionStatus: (id: number, adoptionStatus: AdoptionStatus) =>
+    request<Animal>('PATCH', `/api/animals/${id}/status`, { adoptionStatus }),
+  deleteAnimal: (id: number) => request<void>('DELETE', `/api/animals/${id}`),
+  myApplications: async (status: ApplicationStatus | null, page: number, size: number) => {
+    const query = new URLSearchParams({ page: String(page), size: String(size) })
+    if (status) {
+      query.set('status', status)
+    }
+    return toApplicationPage(await request<unknown>('GET', `/api/me/applications?${query}`))
+  },
+  approve: (id: number) => request<unknown>('PATCH', `/api/applications/${id}/approve`),
+  reject: (id: number) => request<unknown>('PATCH', `/api/applications/${id}/reject`),
   myAnimalCount: async () => (await request<Page<unknown>>('GET', '/api/me/animals?page=0&size=1')).totalElements,
   myPendingApplicationCount: async () =>
     (await request<Page<unknown>>('GET', '/api/me/applications?status=PENDING&page=0&size=1')).totalElements,

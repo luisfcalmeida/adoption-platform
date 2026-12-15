@@ -22,6 +22,7 @@ public class FrontendController {
     public static final String[] PAGES = {
             "/", "/animals/{id}",
             "/association", "/association/sign-in", "/association/account",
+            "/association/animals", "/association/animals/{id}", "/association/applications",
     };
 
     private static final List<PathPattern> PAGE_PATTERNS =
@@ -30,6 +31,7 @@ public class FrontendController {
     @GetMapping({
             "/", "/animals/{id}",
             "/association", "/association/sign-in", "/association/account",
+            "/association/animals", "/association/animals/{id}", "/association/applications",
     })
     public String page() {
         return "forward:/index.html";

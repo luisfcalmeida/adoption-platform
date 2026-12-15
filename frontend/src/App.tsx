@@ -8,6 +8,9 @@ import { AssociationArea } from './association/AssociationArea'
 import { AssociationHome } from './association/AssociationHome'
 import { SignInPage } from './association/SignInPage'
 import { AccountPage } from './association/AccountPage'
+import { AnimalsPage } from './association/AnimalsPage'
+import { AnimalFormPage } from './association/AnimalFormPage'
+import { ApplicationsPage } from './association/ApplicationsPage'
 
 /** The app's pages. Keep in step with FrontendController and SecurityConfig, which serve them. */
 export const routes: RouteObject[] = [
@@ -30,6 +33,9 @@ export const routes: RouteObject[] = [
           { index: true, element: <AssociationHome /> },
           { path: 'sign-in', element: <SignInPage /> },
           { path: 'account', element: <AccountPage /> },
+          { path: 'animals', element: <AnimalsPage /> },
+          { path: 'animals/:id', element: <AnimalFormPage /> },
+          { path: 'applications', element: <ApplicationsPage /> },
         ],
       },
       { path: '*', element: <NotFoundPage /> },
