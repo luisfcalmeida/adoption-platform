@@ -96,6 +96,11 @@ The association always comes from the login, never from the request. Applicants'
 - **Changing a chosen password** needs the TOTP code first, so a stolen password alone can't lock the owner out.
 - **Logging:** logins, failed logins, accepted and refused TOTP codes, TOTP setups, password changes, sessions ended, logouts and refused requests (`403`) are logged with the account id and client IP, never the email, password, code or secret.
 
+## Security documentation
+The project targets OWASP ASVS 5.0 Level 2. The rules and decisions it asks to be written down are in [`docs/security/`](docs/security/README.md): every field's validation rule and every limit, what data is kept and for how long, the algorithms and secrets (with how to rotate them), who the app talks to, what's logged, and how quickly vulnerable dependencies are fixed.
+
+**Data retention:** applications that have been approved or rejected are deleted 12 months after the decision, by a job that runs every day and whenever the app starts. Waiting applications stay until the association decides.
+
 ## Input rules
 - Request bodies are limited to 64 KB.
 - `description` (animal) and `message` (application): at most 2000 characters.

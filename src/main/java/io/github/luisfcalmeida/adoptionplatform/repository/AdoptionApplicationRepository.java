@@ -7,7 +7,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApplication, Long> {
@@ -28,5 +32,10 @@ public interface AdoptionApplicationRepository extends JpaRepository<AdoptionApp
     Page<AdoptionApplication> findByAnimalAssociationIdAndStatus(Long associationId, ApplicationStatus status, Pageable pageable);
 
     boolean existsByAnimalAndApplicantEmailIgnoreCaseAndStatus(Animal animal, String applicantEmail, ApplicationStatus status);
+
+    /** Deletes the decided (approved or rejected) applications reviewed before the cutoff; returns how many. */
+    @Modifying
+    @Query("delete from AdoptionApplication a where a.status <> :pending and a.reviewedAt < :cutoff")
+    int deleteDecidedBefore(@Param("cutoff") Instant cutoff, @Param("pending") ApplicationStatus pending);
 
 }
