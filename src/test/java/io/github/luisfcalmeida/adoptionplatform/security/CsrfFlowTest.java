@@ -55,6 +55,9 @@ class CsrfFlowTest {
     @MockitoBean
     private LoginAttemptLimiter loginAttemptLimiter;
 
+    @MockitoBean
+    private AccountSessions accountSessions;
+
     @BeforeEach
     void setUp() {
         Association association = new Association("Happy Paws", EMAIL, "212345678", "Lisbon", null);

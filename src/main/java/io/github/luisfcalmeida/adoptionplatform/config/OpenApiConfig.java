@@ -71,6 +71,10 @@ public class OpenApiConfig {
                         `/api/auth/totp/setup/confirm` with a first code). `ENTER_TOTP_CODE`: send the app's \
                         6-digit code to `POST /api/auth/totp`. Each code works once.
 
+                        **Sessions.** Up to 10 per account (a new login ends the least recently used). \
+                        `GET /api/auth/sessions` lists them; ending one or all others needs the password again. \
+                        Changing the password ends every other session.
+
                         **CSRF.** Every POST, PUT, PATCH and DELETE, including login and applications, needs the \
                         CSRF token: call `GET /api/auth/csrf`, then send the value of the `__Host-XSRF-TOKEN` \
                         cookie in the `X-XSRF-TOKEN` header. The token changes at login and logout, so fetch it \

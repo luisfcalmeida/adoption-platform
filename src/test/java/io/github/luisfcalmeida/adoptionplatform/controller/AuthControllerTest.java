@@ -5,6 +5,7 @@ import io.github.luisfcalmeida.adoptionplatform.entity.Association;
 import io.github.luisfcalmeida.adoptionplatform.exception.TooManyRequestsException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
 import io.github.luisfcalmeida.adoptionplatform.security.AbsoluteSessionTimeoutFilter;
+import io.github.luisfcalmeida.adoptionplatform.security.AccountSessions;
 import io.github.luisfcalmeida.adoptionplatform.security.AssociationAccount;
 import io.github.luisfcalmeida.adoptionplatform.security.AssociationAccountService;
 import io.github.luisfcalmeida.adoptionplatform.security.AuthenticationConfig;
@@ -44,7 +45,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -79,6 +82,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private LoginAttemptLimiter loginAttemptLimiter;
+
+    @MockitoBean
+    private AccountSessions accountSessions;
 
     private Association association;
 
@@ -128,6 +134,7 @@ class AuthControllerTest {
             MockHttpServletRequest request = result.getRequest();
             assertThat(request.getSession().getId()).isNotEqualTo(idBeforeLogin);
             assertThat(request.getSession().getAttribute(AbsoluteSessionTimeoutFilter.LOGGED_IN_AT)).isEqualTo(NOW);
+            verify(accountSessions).registerLogin(any(), eq(1L));
             SecurityContext context = (SecurityContext) request.getSession()
                     .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
             AssociationAccount account = (AssociationAccount) context.getAuthentication().getPrincipal();
@@ -321,6 +328,7 @@ class AuthControllerTest {
             assertThat(PasswordHashing.encoder().matches(NEW_PASSWORD, association.getPasswordHash())).isTrue();
             HttpSessionAssertions.assertAuthorities(result);
             assertThat(result.getRequest().getSession().getId()).isNotEqualTo(idBefore);
+            verify(accountSessions).endOthers(eq(1L), any());
         }
 
         @Test
@@ -364,6 +372,7 @@ class AuthControllerTest {
                     .andExpect(jsonPath("$.errors.currentPassword").value("is incorrect"));
 
             verify(associationRepository, never()).save(any());
+            verify(accountSessions, never()).endOthers(anyLong(), any());
         }
 
         @Test

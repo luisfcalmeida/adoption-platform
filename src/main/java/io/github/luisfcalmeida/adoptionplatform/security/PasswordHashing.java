@@ -4,6 +4,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -22,7 +23,16 @@ public final class PasswordHashing {
     private PasswordHashing() {
     }
 
+    /** BCrypt only reads 72 bytes; a longer password can't be a valid one (PasswordPolicy never allows it). */
+    public static final int MAX_PASSWORD_BYTES = 72;
+
     public static PasswordEncoder encoder() {
         return new DelegatingPasswordEncoder(BCRYPT, Map.of(BCRYPT, new BCryptPasswordEncoder(BCRYPT_COST)));
+    }
+
+    /** False for a password too long to be valid (without hashing it) or an account without a password. */
+    public static boolean matches(PasswordEncoder encoder, String password, String hash) {
+        return password.getBytes(StandardCharsets.UTF_8).length <= MAX_PASSWORD_BYTES
+                && hash != null && encoder.matches(password, hash);
     }
 }

@@ -50,3 +50,19 @@ tasks.register('resetPassword', JavaExec) {
 	args = providers.gradleProperty('email').map { [it] }.getOrElse([])
 	standardInput = System.in
 }
+
+// Operator tools for account access (see AccountTool):
+// ./gradlew endSessions -Pemail=info@example.org   (or -Pall=true for every association)
+// ./gradlew disableAccount -Pemail=info@example.org
+// ./gradlew enableAccount -Pemail=info@example.org
+[endSessions: 'end-sessions', disableAccount: 'disable', enableAccount: 'enable'].each { name, command ->
+	tasks.register(name, JavaExec) {
+		group = 'operations'
+		description = "Account access: ${command} (-Pemail=...${name == 'endSessions' ? ', or -Pall=true' : ''})"
+		classpath = sourceSets.main.runtimeClasspath
+		mainClass = 'io.github.luisfcalmeida.adoptionplatform.operations.AccountTool'
+		def target = providers.gradleProperty('all').map { it == 'true' && name == 'endSessions' ? '--all' : '' }.getOrElse('')
+		args = [command, target ?: providers.gradleProperty('email').getOrElse('')]
+		standardInput = System.in
+	}
+}
