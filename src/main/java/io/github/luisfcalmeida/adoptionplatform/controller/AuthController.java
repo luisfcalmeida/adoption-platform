@@ -10,8 +10,10 @@ import io.github.luisfcalmeida.adoptionplatform.exception.FieldValidationExcepti
 import io.github.luisfcalmeida.adoptionplatform.exception.ResourceNotFoundException;
 import io.github.luisfcalmeida.adoptionplatform.repository.AssociationRepository;
 import io.github.luisfcalmeida.adoptionplatform.security.AbsoluteSessionTimeoutFilter;
+import io.github.luisfcalmeida.adoptionplatform.security.AccountSessions;
 import io.github.luisfcalmeida.adoptionplatform.security.AssociationAccount;
 import io.github.luisfcalmeida.adoptionplatform.security.LoginSessions;
+import io.github.luisfcalmeida.adoptionplatform.security.PasswordHashing;
 import io.github.luisfcalmeida.adoptionplatform.security.PasswordPolicy;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -57,11 +59,9 @@ public class AuthController {
 
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
-    /** BCrypt only reads 72 bytes; a longer password can't be a valid one (PasswordPolicy never allows it). */
-    private static final int MAX_PASSWORD_BYTES = 72;
-
     private final AuthenticationManager authenticationManager;
     private final LoginSessions loginSessions;
+    private final AccountSessions accountSessions;
     private final AssociationRepository associationRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordPolicy passwordPolicy;
@@ -70,10 +70,11 @@ public class AuthController {
     private final Clock clock;
 
     public AuthController(AuthenticationManager authenticationManager, LoginSessions loginSessions,
-                          AssociationRepository associationRepository, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
+                          AccountSessions accountSessions, AssociationRepository associationRepository, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
                           LoginAttemptLimiter loginAttemptLimiter, ClientIpResolver clientIpResolver, Clock clock) {
         this.authenticationManager = authenticationManager;
         this.loginSessions = loginSessions;
+        this.accountSessions = accountSessions;
         this.associationRepository = associationRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicy = passwordPolicy;
@@ -102,7 +103,7 @@ public class AuthController {
 
         Authentication authentication;
         try {
-            if (login.password().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            if (login.password().getBytes(StandardCharsets.UTF_8).length > PasswordHashing.MAX_PASSWORD_BYTES) {
                 throw new BadCredentialsException("Password longer than any valid password");
             }
             authentication = authenticationManager.authenticate(
@@ -116,6 +117,7 @@ public class AuthController {
         request.getSession().setAttribute(AbsoluteSessionTimeoutFilter.LOGGED_IN_AT, clock.instant());
 
         AssociationAccount account = (AssociationAccount) authentication.getPrincipal();
+        accountSessions.registerLogin(request, account.getId());
         log.info("Password accepted account={} client={}", account.getId(), clientIpResolver.resolve(request));
         return AccountResponse.from(findAssociation(account), false);
     }
@@ -131,7 +133,7 @@ public class AuthController {
 
     @Operation(summary = "Change the password: needs the current one; the new one must follow the password rules. "
             + "Allowed with the initial password, or once the TOTP code was entered in this session")
-    @ApiResponse(responseCode = "204", description = "Password changed; the session gets a new id")
+    @ApiResponse(responseCode = "204", description = "Password changed; the session gets a new id and every other session of the account ends")
     @ApiResponse(responseCode = "400", description = "Current password wrong, or the new one breaks a rule; `errors` says which")
     @ApiResponse(responseCode = "401", description = "Not logged in")
     @ApiResponse(responseCode = "403", description = "Missing or invalid CSRF token, or the TOTP code wasn't entered in this session")
@@ -143,7 +145,7 @@ public class AuthController {
         loginAttemptLimiter.check(account.getEmail());
         Association association = findAssociation(account);
 
-        if (!passwordMatches(change.currentPassword(), association.getPasswordHash())) {
+        if (!PasswordHashing.matches(passwordEncoder, change.currentPassword(), association.getPasswordHash())) {
             log.info("Password change refused (wrong current password) account={} client={}",
                     account.getId(), clientIpResolver.resolve(request));
             throw new FieldValidationException(Map.of("currentPassword", "is incorrect"));
@@ -162,19 +164,17 @@ public class AuthController {
 
         // No more PASSWORD_CHANGE_REQUIRED; the factors already proven are kept; new session id.
         loginSessions.refresh(association, null, request, response);
+        // Anyone else logged in with the old password is logged out (ASVS V7.4.3).
+        int ended = accountSessions.endOthers(account.getId(), AccountSessions.currentHandle(request));
 
-        log.info("Password changed account={} client={}", account.getId(), clientIpResolver.resolve(request));
+        log.info("Password changed account={} client={}, other sessions ended: {}", account.getId(),
+                clientIpResolver.resolve(request), ended);
         return ResponseEntity.noContent().build();
     }
 
     private Association findAssociation(AssociationAccount account) {
         return associationRepository.findById(account.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Association not found with id " + account.getId()));
-    }
-
-    private boolean passwordMatches(String password, String hash) {
-        return password.getBytes(StandardCharsets.UTF_8).length <= MAX_PASSWORD_BYTES
-                && hash != null && passwordEncoder.matches(password, hash);
     }
 
     /** For the log only: which account was targeted (never the email itself, which may be a mistyped password). */

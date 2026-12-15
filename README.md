@@ -37,6 +37,9 @@ Browsing animals and submitting an application are public. Every other endpoint 
 - `POST /api/auth/totp/setup/confirm`: finishes the setup with `{"code"}`, a first code from the app (204; 400 if the code is wrong)
 - `GET /api/auth/me`: the logged-in association and its `nextStep` (200, 401 if not logged in)
 - `POST /api/auth/password`: changes the password with `{"currentPassword", "newPassword"}` (204; 400 if the current password is wrong or the new one breaks a rule; 403 for a chosen password until the TOTP code was entered)
+- `GET /api/auth/sessions`: the association's active sessions: when and from where (IP, browser) each logged in, when it was last used, and which is this one; `id` is a handle, not the session token
+- `POST /api/auth/sessions/{id}/end`: ends another of its sessions, with `{"password"}` (204; 400 if the password is wrong; 404 if there's no such session; 409 for the current one: use logout)
+- `POST /api/auth/sessions/end-others`: ends all its other sessions, with `{"password"}`; returns `{"ended"}` (200)
 - `POST /api/auth/logout`: ends the session (204)
 
 ## Authorization
@@ -55,17 +58,19 @@ Browsing animals and submitting an application are public. Every other endpoint 
 | `/api/auth/password` | 401 | ✅ | 403 | ✅ | — |
 | `/api/auth/totp` | 401 | 403 | ✅ | ✅ | — |
 | `/api/auth/totp/setup`, `/setup/confirm` | 401 | 403 | ✅ (until TOTP is set up) | 409 | — |
+| `/api/auth/sessions` (list, end) | 401 | 403 | 403 | ✅ (only its own) | 404 |
 
 The association always comes from the login, never from the request. Applicants' contact details are only ever returned to the association that owns the animal (and to the applicant, in the response to their own submission). Every refusal (`403`) is logged with the account id.
 
 ## Authentication
 - **Session:** `POST /api/auth/login` starts a server-side session, stored in PostgreSQL (Spring Session). The browser only gets the `__Host-SESSION` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). A session ends after 30 minutes without requests, 12 hours after login however active it is, or at logout. Logging in and changing the password give the session a new id.
+- **Several sessions:** an account can be logged in from up to 10 places at once; logging in an 11th time ends the least recently used session. `GET /api/auth/sessions` lists them, and the association can end any other one, or all others, after typing its password again. Changing the password ends every other session of the account.
 - **CSRF:** call `GET /api/auth/csrf` and send the value of the `__Host-XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header with every `POST`, `PUT`, `PATCH` and `DELETE`, login and applications included. The token changes at login and logout; fetch it again after either.
 - **Two-step login (TOTP):** the password alone gives no access to the association's data. Every account adds itself once to an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password...) and then sends the app's 6-digit code after the password at every login. Codes follow RFC 6238 (HMAC-SHA1, 30-second steps; one step of clock drift either way is accepted), and each code works only once, even from two requests at the same moment. Secrets are 160 random bits, stored encrypted with AES-256-GCM under the `TOTP_ENCRYPTION_KEY` key, so a copy of the database isn't enough to make codes. There are no recovery codes: a lost device goes through the operator's reset (see [Association accounts](#association-accounts)).
 - **`nextStep`:** the login and `/me` answers say what's still needed: `CHANGE_PASSWORD` (initial password), `SET_UP_TOTP`, `ENTER_TOTP_CODE`, or `NONE`. Each step gives the session a new id.
 - **First login:** an account with an operator-set initial password can only call `/me`, `/password` and `/logout` until it chooses its own password, then sets up TOTP. An expired initial password can't log in; the operator sets a new one.
 - **Changing a chosen password** needs the TOTP code first, so a stolen password alone can't lock the owner out.
-- **Logging:** logins, failed logins, accepted and refused TOTP codes, TOTP setups, password changes, logouts and refused requests (`403`) are logged with the account id and client IP, never the email, password, code or secret.
+- **Logging:** logins, failed logins, accepted and refused TOTP codes, TOTP setups, password changes, sessions ended, logouts and refused requests (`403`) are logged with the account id and client IP, never the email, password, code or secret.
 
 ## Input rules
 - Request bodies are limited to 64 KB.
@@ -118,6 +123,12 @@ Associations log in with their email and a password. Accounts are created by the
 
 - **Passwords:** 15 to 64 characters, any characters, no rules about digits or symbols, and never forced to change periodically. Rejected: passwords from a list of about 11,000 common breached passwords (derived from [SecLists](https://github.com/danielmiessler/SecLists), MIT), and passwords containing words tied to the platform (`adoption`, `adopt`, `rescue`, `shelter`, `animal`, `association`, `platform`, `password`) or to the account's own name and email. Passwords are checked exactly as typed and stored as BCrypt hashes (cost 12).
 - **Initial password / reset / lost device:** the operator runs `./gradlew resetPassword -Pemail=<association email>` (in Windows PowerShell, quote it: `"-Pemail=<association email>"`, or the email is split at its first dot) with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. The reset also removes the account's TOTP, so the association sets up its authenticator app again after changing the password. Send the password through a different channel than the association's email.
+- **Ending sessions, disabling an account:** the operator runs, the same way as `resetPassword`:
+  - `./gradlew endSessions -Pemail=<association email>` to log an association out everywhere, or `./gradlew endSessions -Pall=true` to log every association out (e.g. after a suspected leak);
+  - `./gradlew disableAccount -Pemail=<association email>`: it can't log in any more, and its sessions end at once;
+  - `./gradlew enableAccount -Pemail=<association email>`: undoes that (same password and TOTP as before).
+
+  `resetPassword` also ends the association's sessions. Each tool asks for the email (or `all`) again before changing anything.
 - **Before a reset of an existing account** (forgotten password or lost device), the operator confirms the request really comes from the association: call it back on the phone number on record (not one given in the request), and ask about something only the association knows, such as its animals or recent applications. A request that only arrives by email is not enough, since the email account may be what was lost or stolen.
 - **Changing the password:** needs the current password; the new one must follow the rules above and differ from the current one.
 - Emails are stored in lowercase, and login ignores case.
@@ -155,7 +166,7 @@ Associations log in with their email and a password. Accounts are created by the
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
 2. Associations + adoption applications (business rules + unit tests) (done)
-3. Association login (Spring Security) + protected endpoints (in progress: login, sessions, CSRF, ownership and two-step login done; next: session management)
+3. Association login (Spring Security) + protected endpoints: login with TOTP, sessions and session management, CSRF, ownership (done)
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
 
