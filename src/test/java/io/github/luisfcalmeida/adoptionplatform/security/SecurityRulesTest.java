@@ -4,6 +4,7 @@ import io.github.luisfcalmeida.adoptionplatform.controller.AdoptionApplicationCo
 import io.github.luisfcalmeida.adoptionplatform.controller.AnimalController;
 import io.github.luisfcalmeida.adoptionplatform.service.AdoptionApplicationService;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.github.luisfcalmeida.adoptionplatform.service.AnimalFilter;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociationThatMustChangePassword;
 import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociationWithPasswordOnly;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -51,7 +53,7 @@ class SecurityRulesTest {
 
         @Test
         void anyoneCanBrowseAnimals() throws Exception {
-            when(animalService.findPage(anyInt(), anyInt())).thenReturn(Page.empty());
+            when(animalService.findPage(any(), anyInt(), anyInt())).thenReturn(Page.empty());
 
             mockMvc.perform(get("/api/animals")).andExpect(status().isOk());
         }

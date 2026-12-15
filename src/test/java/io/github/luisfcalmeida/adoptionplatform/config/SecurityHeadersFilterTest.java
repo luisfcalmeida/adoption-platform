@@ -54,4 +54,33 @@ class SecurityHeadersFilterTest {
                 .doesNotContain("'unsafe-eval'");
         assertThat(response.getHeader("Strict-Transport-Security")).isNotNull();
     }
+
+    @Test
+    void frontendPagesGetTheirOwnStrictPolicyAndAreRevalidated() throws Exception {
+        for (String page : new String[]{"/", "/index.html", "/animals/2"}) {
+            MockHttpServletResponse response = responseFor(page);
+
+            assertThat(response.getHeader("Content-Security-Policy")).as(page)
+                    .isEqualTo(SecurityHeadersFilter.FRONTEND_CSP)
+                    .contains("script-src 'self'", "style-src 'self'", "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'",
+                            "object-src 'none'", "base-uri 'none'")
+                    .doesNotContain("unsafe-inline", "unsafe-eval", "*", "http");
+            assertThat(response.getHeader("Cache-Control")).as(page).isEqualTo("no-cache");
+        }
+    }
+
+    @Test
+    void frontendBuildFilesAreCachedForAYear() throws Exception {
+        MockHttpServletResponse response = responseFor("/assets/index-BdCKKFw0.js");
+
+        assertThat(response.getHeader("Content-Security-Policy")).isEqualTo(SecurityHeadersFilter.FRONTEND_CSP);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("public, max-age=31536000, immutable");
+    }
+
+    @Test
+    void otherPathsKeepTheApiPolicy() throws Exception {
+        for (String path : new String[]{"/animals", "/animals/2/apply", "/v3/api-docs", "/whatever"}) {
+            assertThat(responseFor(path).getHeader("Content-Security-Policy")).as(path).isEqualTo(SecurityHeadersFilter.API_CSP);
+        }
+    }
 }

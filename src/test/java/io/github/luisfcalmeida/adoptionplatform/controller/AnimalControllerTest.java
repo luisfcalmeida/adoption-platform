@@ -12,6 +12,7 @@ import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSpecies;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.exception.NotOwnerException;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.github.luisfcalmeida.adoptionplatform.service.AnimalFilter;
 import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -35,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -79,13 +81,32 @@ class AnimalControllerTest {
 
         @Test
         void listReturnsThePageContent() throws Exception {
-            when(animalService.findPage(0, 20)).thenReturn(new PageImpl<>(List.of(buddy), PageRequest.of(0, 20), 1));
+            when(animalService.findPage(AnimalFilter.ANY, 0, 20)).thenReturn(new PageImpl<>(List.of(buddy), PageRequest.of(0, 20), 1));
 
             mockMvc.perform(get("/api/animals"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[0].id").value(1))
                     .andExpect(jsonPath("$.content[0].name").value("Buddy"))
                     .andExpect(jsonPath("$.totalElements").value(1));
+        }
+
+        @Test
+        void listPassesTheFiltersToTheService() throws Exception {
+            AnimalFilter filter = new AnimalFilter(AnimalSpecies.DOG, AnimalSize.MEDIUM, AdoptionStatus.AVAILABLE);
+            when(animalService.findPage(filter, 0, 12)).thenReturn(new PageImpl<>(List.of(buddy), PageRequest.of(0, 12), 1));
+
+            mockMvc.perform(get("/api/animals").param("size", "12").param("species", "DOG")
+                            .param("animalSize", "MEDIUM").param("adoptionStatus", "AVAILABLE"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content[0].name").value("Buddy"));
+        }
+
+        @Test
+        void listRejectsAnUnknownFilterValue() throws Exception {
+            mockMvc.perform(get("/api/animals").param("species", "DRAGON")).andExpect(status().isBadRequest());
+            mockMvc.perform(get("/api/animals").param("animalSize", "dog' OR 1=1")).andExpect(status().isBadRequest());
+            mockMvc.perform(get("/api/animals").param("adoptionStatus", "available")).andExpect(status().isBadRequest());
+            verifyNoInteractions(animalService);
         }
 
         @Test

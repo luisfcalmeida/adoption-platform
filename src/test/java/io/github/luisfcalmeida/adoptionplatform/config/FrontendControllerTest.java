@@ -1,0 +1,41 @@
+package io.github.luisfcalmeida.adoptionplatform.config;
+
+import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+
+/** The React app's pages are open to anyone and all return the app; nothing else opens up. */
+@WebMvcTest(FrontendController.class)
+@TestSecurity.WithAppSecurity
+class FrontendControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void appPagesReturnTheAppWithoutLogin() throws Exception {
+        mockMvc.perform(get("/")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mockMvc.perform(get("/animals/2")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+    }
+
+    @Test
+    void otherPathsStayDenied() throws Exception {
+        mockMvc.perform(get("/animals")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/animals/2/edit")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/admin")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void onlyGetIsOpen() throws Exception {
+        mockMvc.perform(post("/").with(csrf())).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/animals/2").with(csrf())).andExpect(status().isUnauthorized());
+    }
+}
