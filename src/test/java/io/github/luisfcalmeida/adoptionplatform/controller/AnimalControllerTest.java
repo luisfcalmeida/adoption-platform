@@ -1,6 +1,5 @@
 package io.github.luisfcalmeida.adoptionplatform.controller;
 
-import io.github.luisfcalmeida.adoptionplatform.config.ClientIpResolver;
 import io.github.luisfcalmeida.adoptionplatform.dto.CreateAnimalRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAdoptionStatusRequest;
 import io.github.luisfcalmeida.adoptionplatform.dto.UpdateAnimalRequest;
@@ -12,6 +11,7 @@ import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSize;
 import io.github.luisfcalmeida.adoptionplatform.enums.AnimalSpecies;
 import io.github.luisfcalmeida.adoptionplatform.exception.BusinessRuleException;
 import io.github.luisfcalmeida.adoptionplatform.service.AnimalService;
+import io.github.luisfcalmeida.adoptionplatform.security.TestSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -29,6 +29,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static io.github.luisfcalmeida.adoptionplatform.security.TestSecurity.asAssociation;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -47,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * what reaches the service. The error formats are covered by {@code ErrorResponseWebMvcTest}.
  */
 @WebMvcTest(AnimalController.class)
-@Import(ClientIpResolver.class) // a plain @Component that the filters need; @WebMvcTest only loads web beans
+@TestSecurity.WithAppSecurity
 class AnimalControllerTest {
 
     private static final String ANIMAL_JSON = """
@@ -111,7 +112,7 @@ class AnimalControllerTest {
         void createReturns201WithTheNewAnimal() throws Exception {
             when(animalService.create(any())).thenReturn(buddy);
 
-            mockMvc.perform(post("/api/animals").contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
+            mockMvc.perform(post("/api/animals").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.id").value(1))
                     .andExpect(jsonPath("$.name").value("Buddy"));
@@ -124,7 +125,7 @@ class AnimalControllerTest {
         void updateReturns200WithTheUpdatedAnimal() throws Exception {
             when(animalService.update(eq(1L), any())).thenReturn(Optional.of(buddy));
 
-            mockMvc.perform(put("/api/animals/1").contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
+            mockMvc.perform(put("/api/animals/1").with(asAssociation()).contentType(MediaType.APPLICATION_JSON).content(ANIMAL_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.name").value("Buddy"));
 
@@ -137,7 +138,7 @@ class AnimalControllerTest {
             buddy.setAdoptionStatus(AdoptionStatus.ADOPTED);
             when(animalService.updateAdoptionStatus(eq(1L), any())).thenReturn(Optional.of(buddy));
 
-            mockMvc.perform(patch("/api/animals/1/status").contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(patch("/api/animals/1/status").with(asAssociation()).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"adoptionStatus\": \"ADOPTED\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.adoptionStatus").value("ADOPTED"));
@@ -149,7 +150,7 @@ class AnimalControllerTest {
         void deleteReturns204WithoutBody() throws Exception {
             when(animalService.delete(1L)).thenReturn(true);
 
-            mockMvc.perform(delete("/api/animals/1"))
+            mockMvc.perform(delete("/api/animals/1").with(asAssociation()))
                     .andExpect(status().isNoContent())
                     .andExpect(content().string(""));
         }
@@ -159,7 +160,7 @@ class AnimalControllerTest {
             when(animalService.delete(1L)).thenThrow(
                     new BusinessRuleException("Animal with id 1 has adoption applications and cannot be deleted."));
 
-            mockMvc.perform(delete("/api/animals/1"))
+            mockMvc.perform(delete("/api/animals/1").with(asAssociation()))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.message").value("Animal with id 1 has adoption applications and cannot be deleted."));
         }

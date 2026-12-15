@@ -16,6 +16,8 @@ A web platform that connects animal rescue associations with people looking to a
 - Open `http://localhost:8080/api/animals`
 
 ## API endpoints
+Browsing animals and submitting an application are public. Every other endpoint needs an association to be logged in (see [Authentication](#authentication)); without a session it answers `401`. Every `POST`, `PUT`, `PATCH` and `DELETE` also needs the CSRF token, or it answers `403`.
+
 - `GET /api/animals?page=0&size=20`: returns one page of animals, ordered by id. `page` starts at 0 (default 0); `size` is 1 to 100 (default 20). The response is `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}` (400 if `page` or `size` is out of range)
 - `GET /api/animals/{id}`: returns a single animal by its id (200 if it exists, 404 if it doesn't)
 - `POST /api/animals`: creates an animal for an association (201 if created, 400 if the data is invalid, 404 if the association is not found)
@@ -25,6 +27,17 @@ A web platform that connects animal rescue associations with people looking to a
 - `POST /api/animals/{animalId}/applications`: submits an adoption application for an animal (201 if submitted, 400 if the data is invalid, 404 if the animal is not found, 409 if the animal is not available for adoption, or if the same email already has a pending application for it)
 - `PATCH /api/applications/{id}/approve`: approves a pending application; the animal is marked as adopted and its other pending applications are rejected; `reviewedAt` records when (200 if approved, 404 if the application is not found, 409 if it is not pending)
 - `PATCH /api/applications/{id}/reject`: rejects a pending application (200 if rejected, 404 if the application is not found, 409 if it is not pending)
+- `GET /api/auth/csrf`: sets the `__Host-XSRF-TOKEN` cookie (204)
+- `POST /api/auth/login`: logs an association in with `{"email", "password"}` and returns `{"id", "name", "email", "mustChangePassword"}` (200; 401 `Invalid email or password.`, whether or not the email exists)
+- `GET /api/auth/me`: the logged-in association (200, 401 if not logged in)
+- `POST /api/auth/password`: changes the password with `{"currentPassword", "newPassword"}` (204; 400 if the current password is wrong or the new one breaks a rule)
+- `POST /api/auth/logout`: ends the session (204)
+
+## Authentication
+- **Session:** `POST /api/auth/login` starts a server-side session, stored in PostgreSQL (Spring Session). The browser only gets the `__Host-SESSION` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). A session ends after 30 minutes without requests, 12 hours after login however active it is, or at logout. Logging in and changing the password give the session a new id.
+- **CSRF:** call `GET /api/auth/csrf` and send the value of the `__Host-XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header with every `POST`, `PUT`, `PATCH` and `DELETE`, login and applications included. The token changes at login and logout; fetch it again after either.
+- **First login:** an account with an operator-set initial password can only call `/me`, `/password` and `/logout` (other endpoints answer `403`) until it chooses its own password. An expired initial password can't log in; the operator sets a new one.
+- **Logging:** logins, failed logins, password changes, logouts and refused requests (`403`) are logged with the account id and client IP, never the email or password.
 
 ## Input rules
 - Request bodies are limited to 64 KB.
@@ -34,7 +47,7 @@ A web platform that connects animal rescue associations with people looking to a
 - Validation messages are always in English.
 
 ## Rate limits
-Each client IP can make up to 120 API requests per minute, and submit up to 10 adoption applications per hour (on top of the general limit). Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
+Each client IP can make up to 120 API requests per minute, submit up to 10 adoption applications per hour and try to log in 10 times per 15 minutes (on top of the general limit). Each account also accepts at most 10 password attempts per 15 minutes, from any IP; accounts are never locked, the attempts just refill over time. Over a limit, the API answers `429 Too many requests` with a `Retry-After` header saying how many seconds to wait. Swagger UI and photos are not limited.
 
 ## Security headers
 Every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` that forbids scripts and framing (`default-src 'none'; frame-ancestors 'none'`). Swagger UI gets a policy that only lets it load its own files. API responses (`/api/**`) also send `Cache-Control: no-store`.
@@ -73,15 +86,16 @@ All errors return the same JSON format, whatever the client's `Accept` header. S
 - `An unexpected error occurred.` (500): something failed on the server (for example, the database is unreachable, which is reported after at most 5 seconds); no details are exposed, and the error is logged
 
 ## Association accounts
-Associations will log in with their email and a password (login arrives in a later milestone). Accounts are created by the operator; there is no public sign-up and no demo login.
+Associations log in with their email and a password. Accounts are created by the operator; there is no public sign-up and no demo login.
 
 - **Passwords:** 15 to 64 characters, any characters, no rules about digits or symbols, and never forced to change periodically. Rejected: passwords from a list of about 11,000 common breached passwords (derived from [SecLists](https://github.com/danielmiessler/SecLists), MIT), and passwords containing words tied to the platform (`adoption`, `adopt`, `rescue`, `shelter`, `animal`, `association`, `platform`, `password`) or to the account's own name and email. Passwords are checked exactly as typed and stored as BCrypt hashes (cost 12).
 - **Initial password / reset:** the operator runs `./gradlew resetPassword -Pemail=<association email>` with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` pointing at the database. It shows the database and association it found, asks for the email again, and prints a random 24-character password once. That password expires after 24 hours and must be changed at the first login. Send it through a different channel than the association's email.
-- Emails are stored in lowercase.
+- **Changing the password:** needs the current password; the new one must follow the rules above and differ from the current one.
+- Emails are stored in lowercase, and login ignores case.
 
 ## Known limitations
 - **Applicant emails aren't verified.** Anyone can submit an application with someone else's email address. The rate limit (10 applications per hour per IP) and the rule of one pending application per email and animal limit the abuse; a confirmation link can be added once the platform sends emails.
-- **No authentication yet.** Until associations can log in, every endpoint is public, including creating, changing and deleting animals and reviewing applications.
+- **Associations aren't limited to their own data yet.** Any logged-in association can change any animal and review any application. Ownership checks arrive in the next step of milestone 3.
 
 ## MVP Scope
 
@@ -104,7 +118,7 @@ Associations will log in with their email and a password (login arrives in a lat
 - Adopter accounts
  
 ## Tech Stack
-- Backend: Java, Spring Boot, Spring Data JPA, Spring Security (planned), Flyway
+- Backend: Java, Spring Boot, Spring Data JPA, Spring Security, Spring Session, Flyway
 - Database: PostgreSQL
 - Frontend: React (planned)
 - Tooling: Docker, Gradle
@@ -113,7 +127,7 @@ Associations will log in with their email and a password (login arrives in a lat
 ## Milestones
 1. Animal CRUD + PostgreSQL + first deploy (done)
 2. Associations + adoption applications (business rules + unit tests) (done; listing an animal's applications returns with association login in milestone 3)
-3. Association login (Spring Security) + protected endpoints
+3. Association login (Spring Security) + protected endpoints (in progress: login, sessions and CSRF done)
 4. React: animal list + profile + application form, connected to the API
 5. README polish, screenshots
 

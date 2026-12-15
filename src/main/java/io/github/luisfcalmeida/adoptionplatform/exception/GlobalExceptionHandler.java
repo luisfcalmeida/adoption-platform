@@ -13,6 +13,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -76,6 +78,29 @@ public class GlobalExceptionHandler {
         log.info("Invalid value for request parameter '{}'", ex.getName());
 
         return error(HttpStatus.BAD_REQUEST, "Invalid request parameter", errors);
+    }
+
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ErrorResponse> handleFieldValidation(FieldValidationException ex) {
+        log.info("Validation failed on fields {}", new TreeSet<>(ex.getErrors().keySet()));
+        return error(HttpStatus.BAD_REQUEST, "Validation failed", ex.getErrors());
+    }
+
+    /** Login failures. Same message for an unknown email, a wrong password and a disabled account (ASVS V6.3.1). */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthenticationFailure(AuthenticationException ex) {
+        if (ex instanceof CredentialsExpiredException) {
+            // Only reached after the password matched, so this reveals nothing to someone guessing.
+            return error(HttpStatus.UNAUTHORIZED, "Your initial password has expired. Ask the operator for a new one.");
+        }
+        return error(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()));
+        return error(HttpStatus.TOO_MANY_REQUESTS, messageFor(HttpStatus.TOO_MANY_REQUESTS), Map.of(), headers);
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)

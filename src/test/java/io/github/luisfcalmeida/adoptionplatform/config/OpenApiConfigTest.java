@@ -1,6 +1,9 @@
 package io.github.luisfcalmeida.adoptionplatform.config;
 
+import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
@@ -56,6 +59,49 @@ class OpenApiConfigTest {
         assertThat(schemaRef(operation, "500")).isEqualTo("#/components/schemas/ErrorResponse");
         assertThat(schemaRef(operation, "200")).isEqualTo("#/components/schemas/AnimalResponse");
         assertThat(operation.getResponses().get("200").getContent()).doesNotContainKey("*/*");
+    }
+
+    @Test
+    void publicReadNeedsNoLoginOrToken() {
+        Operation operation = operationWith("200");
+
+        OpenApiConfig.addSecurity("/api/animals", PathItem.HttpMethod.GET, operation);
+
+        assertThat(operation.getResponses()).doesNotContainKeys("401", "403");
+        assertThat(operation.getSecurity()).isNull();
+    }
+
+    @Test
+    void publicWriteNeedsOnlyTheCsrfToken() {
+        Operation operation = operationWith("201");
+
+        OpenApiConfig.addSecurity("/api/animals/{animalId}/applications", PathItem.HttpMethod.POST, operation);
+
+        assertThat(operation.getResponses()).containsKey("403").doesNotContainKey("401");
+        assertThat(operation.getSecurity()).singleElement().satisfies(requirement ->
+                assertThat(requirement).containsOnlyKeys(OpenApiConfig.CSRF_SCHEME));
+    }
+
+    @Test
+    void protectedWriteNeedsTheSessionAndTheCsrfToken() {
+        Operation operation = operationWith("204");
+
+        OpenApiConfig.addSecurity("/api/animals/{id}", PathItem.HttpMethod.DELETE, operation);
+
+        assertThat(operation.getResponses()).containsKeys("401", "403");
+        assertThat(operation.getSecurity()).singleElement().satisfies(requirement ->
+                assertThat(requirement).containsOnlyKeys(OpenApiConfig.SESSION_SCHEME, OpenApiConfig.CSRF_SCHEME));
+    }
+
+    @Test
+    void logoutIsDocumentedAndErrorsGetTheErrorResponseSchema() {
+        OpenAPI openApi = new OpenAPI().paths(new Paths());
+
+        new OpenApiConfig().standardErrorResponses().customise(openApi);
+
+        Operation logout = openApi.getPaths().get(OpenApiConfig.LOGOUT_PATH).getPost();
+        assertThat(logout.getResponses()).containsKeys("204", "403", "429", "500").doesNotContainKey("401");
+        assertThat(schemaRef(logout, "403")).isEqualTo("#/components/schemas/ErrorResponse");
     }
 
     @Test
